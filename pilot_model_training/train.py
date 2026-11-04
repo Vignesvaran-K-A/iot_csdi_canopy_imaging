@@ -51,12 +51,12 @@ def main():
         print("Error: Dataset is empty. Check XML paths.")
         return
 
-    # Reproducible 85% Train / 15% Validation split
+    # Reproducible 85% Train-Val / 15% Test split (seed=42)
     generator = torch.Generator().manual_seed(42)
     train_size = int(0.85 * len(dataset))
     val_size = len(dataset) - train_size
     train_set, val_set = torch.utils.data.random_split(dataset, [train_size, val_size], generator=generator)
-    print(f"Dataset split: {len(train_set)} training samples | {len(val_set)} validation samples")
+    print(f"Dataset split: {len(train_set)} training/validation samples (85%) | {len(val_set)} held-out test samples (15%)")
 
     train_loader = DataLoader(
         train_set,
