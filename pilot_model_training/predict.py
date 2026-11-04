@@ -1,5 +1,6 @@
 import os
 import sys
+import glob
 import torch
 import cv2
 import numpy as np
@@ -7,6 +8,7 @@ import torchvision.ops as ops
 import torchvision.transforms.functional as F
 from PIL import Image
 from model import get_instance_segmentation_model
+from dataset import CanopyDataset
 
 # 7 Target Classes
 CLASS_NAMES = ['background', 'leaf', 'flower', 'bud', 'pre_mature_pod', 'mature_pod', 'post_mature_pod']
@@ -17,7 +19,7 @@ COLORS = [
     (0, 220, 0),       # leaf (Vibrant Green)
     (255, 0, 255),     # flower (Magenta)
     (0, 255, 255),     # bud (Yellow)
-    (255, 140, 0),     # pre_mature_pod (Orange/Cyan)
+    (255, 140, 0),     # pre_mature_pod (Orange)
     (0, 0, 255),       # mature_pod (Red)
     (180, 0, 180)      # post_mature_pod (Purple)
 ]
@@ -48,6 +50,27 @@ def resolve_path(relative_path):
         return candidate2
     return relative_path
 
+def get_test_set_image(test_idx=0, seed=42):
+    """Retrieves an image from the 15% unseen test set."""
+    root_dir = resolve_path(".")
+    xml_files = sorted(glob.glob(os.path.join(root_dir, "*.xml")))
+    if not xml_files:
+        xml_files = sorted(glob.glob(r"D:\canopy_project\*.xml"))
+        root_dir = r"D:\canopy_project"
+
+    dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
+    generator = torch.Generator().manual_seed(seed)
+    train_size = int(0.85 * len(dataset))
+    test_size = len(dataset) - train_size
+    _, test_set = torch.utils.data.random_split(dataset, [train_size, test_size], generator=generator)
+
+    test_indices = list(test_set.indices)
+    chosen_dataset_idx = test_indices[test_idx % len(test_indices)]
+    img_node = dataset.images[chosen_dataset_idx]
+    raw_name = img_node.attrib['name'].replace('\\', '/')
+    img_path = resolve_path(raw_name)
+    return img_path, test_idx, len(test_indices)
+
 def main():
     device = torch.device('cuda') if torch.cuda.is_available() else torch.device('cpu')
     print(f"Running inference on: {device}")
@@ -64,21 +87,25 @@ def main():
     model.to(device)
     model.eval()
 
-    # 2. Select Test Image (via CLI argument or default sample)
+    # 2. Select Test Image
+    # If integer is passed (e.g., '0' to '25'), pick that unseen test set image
+    # If path is passed, use that path
+    # If no argument is passed, default to test image #0 from the 15% unseen test set
     if len(sys.argv) > 1:
-        test_img_path = sys.argv[1]
-    else:
-        test_img_path = r"dataset_processed\day_07\hsie_enhanced\canopy_20260930_122702_hsie.png"
-
-    resolved_img_path = resolve_path(test_img_path)
-    if not os.path.exists(resolved_img_path):
-        # Fallback to any available HSIE test image
-        fallback = resolve_path(r"dataset_processed\day_02\hsie_enhanced\canopy_20260828_150037_hsie.png")
-        if os.path.exists(fallback):
-            resolved_img_path = fallback
+        arg = sys.argv[1]
+        if arg.isdigit():
+            resolved_img_path, t_idx, total_t = get_test_set_image(int(arg))
+            print(f"Selected Unseen Test Set Image [{t_idx + 1}/{total_t}]: {resolved_img_path}")
         else:
-            print(f"Error: Could not find test image at {resolved_img_path}")
-            return
+            resolved_img_path = resolve_path(arg)
+    else:
+        # Default to genuine 15% unseen test sample (Index 0 in test set: canopy_20260930_162701_hsie.png)
+        resolved_img_path, t_idx, total_t = get_test_set_image(0)
+        print(f"Selected Unseen Test Set Image [{t_idx + 1}/{total_t}]: {resolved_img_path}")
+
+    if not os.path.exists(resolved_img_path):
+        print(f"Error: Could not find test image at {resolved_img_path}")
+        return
 
     print(f"Processing image: {resolved_img_path}")
     img_pil = Image.open(resolved_img_path).convert("RGB")
@@ -115,8 +142,7 @@ def main():
     filtered_masks = masks[keep_indices]
 
     # 5. CROSS-CLASS NON-MAXIMUM SUPPRESSION (Class-Agnostic NMS)
-    # This prevents the exact same region from being labeled as BOTH a flower and a leaf!
-    # If two boxes overlap with IoU > 0.35, the lower-confidence class is suppressed.
+    # This prevents the exact same region from being labeled as BOTH a flower and a leaf
     nms_keep = ops.nms(filtered_boxes, filtered_scores, iou_threshold=0.35)
 
     final_boxes = filtered_boxes[nms_keep].cpu().numpy().astype(int)
