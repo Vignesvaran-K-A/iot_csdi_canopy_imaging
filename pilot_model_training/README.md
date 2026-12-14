@@ -153,6 +153,28 @@ python evaluate_model.py --split all
 
 ### C. Train the Model
 ```bash
-python train.py
+# Leak-free cross-day 3-way split (Train / Val checkpointing / Locked Test)
+python train.py --split-mode cross_day
+
+# Or 70/15/15 random 3-way split
+python train.py --split-mode random
 ```
-Weights are saved as `canopy_maskrcnn.pth`.
+Weights are saved as `canopy_maskrcnn.pth` alongside `canopy_maskrcnn_split_manifest.json`.
+
+---
+
+## 7. Independent Zero-Leakage Cross-Day Testing (`test_model.py`)
+
+To separate testing completely from the validation split used for checkpoint selection (`Days 02, 03, 04, 05, 07, 08`), `test_model.py` evaluates `canopy_maskrcnn.pth` on **86 completely unseen annotated images (592 instances)** across **Days `01`, `05.1`, and `09`**.
+
+```bash
+# Run independent test suite with COCO Box/Mask mAP, 7x7 confusion matrices, threshold sweep, and TTA checks
+python test_model.py --run-tta
+```
+
+### Key Unseen Test Results (86 Images, 592 Instances)
+* **Box mAP@0.50:** `35.38%` | **Mask mAP@0.50:** `35.69%` | **Mask mAP@0.75:** `18.87%` | **Mask mAP@[0.50:0.95]:** `19.99%`
+* **Raw (`conf >= 0.50`):** Micro Precision `62.7%` | Recall `42.4%` | F1 `50.6%` | Mean TP Mask IoU `80.9%`
+* **Deployed (`predict.py` Adaptive Thresholds + NMS `0.35`):** Micro Precision `69.5%` (+6.8 pp) | Recall `39.2%` | F1 `50.1%` | Macro F1 `37.9%` | Mean TP Mask IoU `81.8%` | Flower–Leaf Collisions `0/1 (0.0%)`
+
+All confusion matrices, PR curves, threshold sweeps, cross-day/scale charts, error gallery overlays, and CSV/JSON/Markdown reports are stored in [`test_results/`](test_results/TEST_REPORT.md).
