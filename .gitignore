@@ -33,3 +33,7 @@ desktop.ini
 
 # IDE config
 .idea/
+
+# Model checkpoints (exceed GitHub 100 MB limit)
+*.pth
+*.pt
