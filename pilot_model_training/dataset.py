@@ -21,10 +21,15 @@ LABEL_MAP = {
     "pre-mature": 4,
     "pre mature": 4,
     "mature_pod": 5,
+    "mature-pod": 5,
     "mature pod": 5,
+    "mature": 5,
     "post_mature_pod": 6,
     "post-mature-pod": 6,
-    "post mature pod": 6
+    "post mature pod": 6,
+    "post mature": 6,
+    "post-mature": 6,
+    "post_mature": 6,
 }
 
 class CanopyDataset(Dataset):
@@ -33,6 +38,8 @@ class CanopyDataset(Dataset):
         self.target_size = target_size
         self.transforms = transforms
         self.images = []
+        self.image_sources = []
+        self._filename_index = self._build_filename_index()
 
         if isinstance(xml_source, list):
             xml_files = xml_source
@@ -49,10 +56,63 @@ class CanopyDataset(Dataset):
             tree = ET.parse(xml_file)
             root = tree.getroot()
             for img in root.findall('image'):
-                # Include images even if empty (for background learning), but skip missing files
+                # Include images even if empty (for background learning)
                 self.images.append(img)
+                self.image_sources.append(os.path.basename(xml_file))
 
         print(f"Total images collected across datasets: {len(self.images)}")
+
+    def _build_filename_index(self):
+        """Indexes image files under dataset_processed and processed_images for fallback path lookup."""
+        index = {}
+        for folder in ("dataset_processed", "processed_images"):
+            search_dir = os.path.join(self.image_root_dir, folder)
+            if not os.path.isdir(search_dir):
+                continue
+            for root_dir, _, files in os.walk(search_dir):
+                for fname in files:
+                    if fname.lower().endswith((".png", ".jpg", ".jpeg")):
+                        index.setdefault(fname, []).append(os.path.join(root_dir, fname))
+        return index
+
+    def _resolve_image_path(self, raw_name):
+        """Resolves an XML image path across dataset_processed, processed_images, and nested day archives."""
+        norm_name = raw_name.replace('\\', '/')
+        candidate1 = os.path.join(self.image_root_dir, norm_name)
+        if os.path.exists(candidate1):
+            return candidate1
+
+        alt_name = norm_name.replace("dataset_processed", "processed_images")
+        candidate2 = os.path.join(self.image_root_dir, alt_name)
+        if os.path.exists(candidate2):
+            return candidate2
+
+        base_name = os.path.basename(norm_name)
+        matches = self._filename_index.get(base_name, [])
+        if matches:
+            # Prefer a match containing the same day folder if multiple exist
+            parts = [p for p in norm_name.split('/') if p.startswith('day_')]
+            if parts:
+                for m in matches:
+                    if parts[0] in m.replace('\\', '/'):
+                        return m
+            return matches[0]
+
+        return candidate1
+
+    def get_image_meta(self, idx):
+        """Returns source metadata for a dataset entry without loading tensors."""
+        img_node = self.images[idx]
+        raw_name = img_node.attrib['name'].replace('\\', '/')
+        day_tag = next((p for p in raw_name.split('/') if p.startswith('day_')), "unknown_day")
+        return {
+            "idx": idx,
+            "raw_name": raw_name,
+            "file_name": os.path.basename(raw_name),
+            "day_tag": day_tag,
+            "xml_source": self.image_sources[idx],
+            "resolved_path": self._resolve_image_path(raw_name),
+        }
 
     def __len__(self):
         return len(self.images)
@@ -60,18 +120,7 @@ class CanopyDataset(Dataset):
     def __getitem__(self, idx):
         img_node = self.images[idx]
         raw_name = img_node.attrib['name'].replace('\\', '/')
-        
-        # Auto-remap folder paths if needed
-        candidate1 = os.path.join(self.image_root_dir, raw_name)
-        if os.path.exists(candidate1):
-            img_path = candidate1
-        else:
-            alt_name = raw_name.replace("dataset_processed", "processed_images")
-            candidate2 = os.path.join(self.image_root_dir, alt_name)
-            if os.path.exists(candidate2):
-                img_path = candidate2
-            else:
-                img_path = candidate1
+        img_path = self._resolve_image_path(raw_name)
 
         orig_w = int(img_node.attrib['width'])
         orig_h = int(img_node.attrib['height'])
