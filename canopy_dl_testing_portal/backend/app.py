@@ -37,6 +37,7 @@ def _execute_prediction(
     image_bytes: bytes,
     model_key: str = "model1",
     already_hsie: bool = False,
+    conf_mode: str = "tta_field",
     conf_override: Optional[float] = None,
 ) -> Dict[str, Any]:
     t_total = time.perf_counter()
@@ -71,6 +72,7 @@ def _execute_prediction(
         model_key=model_key,
         display_base_bgr=raw_bgr,
         secondary_display_bgr=hsie_bgr,
+        conf_mode=conf_mode,
         conf_override=conf_override,
     )
     cv2.imwrite(str(pred_dir / "segmented_raw.png"), seg_res["overlay_bgr"])
@@ -113,6 +115,7 @@ async def predict_image(
     file: UploadFile = File(...),
     model_key: str = Form("model1"),
     already_hsie: bool = Form(False),
+    conf_mode: str = Form("tta_field"),
     conf_override: Optional[float] = Form(None),
 ):
     if model_key not in MODEL_SPECS:
@@ -137,6 +140,7 @@ async def predict_image(
             image_bytes,
             model_key,
             already_hsie,
+            conf_mode,
             conf_override,
         )
     except FileNotFoundError as exc:
