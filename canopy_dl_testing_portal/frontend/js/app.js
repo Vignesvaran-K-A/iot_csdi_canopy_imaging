@@ -171,7 +171,13 @@ document.addEventListener("DOMContentLoaded", () => {
     formData.append("file", file);
     formData.append("model_key", modelSelect.value);
     formData.append("already_hsie", alreadyHsie.checked ? "true" : "false");
-    if (confMode.value !== "auto") formData.append("conf_override", confMode.value);
+    const modeVal = confMode.value;
+    if (["tta_field", "high_recall", "calibrated"].includes(modeVal)) {
+      formData.append("conf_mode", modeVal);
+    } else {
+      formData.append("conf_mode", "tta_field");
+      formData.append("conf_override", modeVal);
+    }
 
     try {
       const resp = await fetch("/api/predict", { method: "POST", body: formData });
