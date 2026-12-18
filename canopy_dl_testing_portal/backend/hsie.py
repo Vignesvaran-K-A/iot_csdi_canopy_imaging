@@ -53,6 +53,39 @@ def rgb_to_hsi(image_bgr: np.ndarray):
     return cv2.merge([h_u8, s_u8, i_u8]), h_u8, s_u8, i_u8
 
 
+def check_plant_canopy_presence(
+    raw_bgr: np.ndarray,
+    min_hsv_ratio: float = 0.09,
+    min_exg_ratio: float = 0.14,
+) -> Dict[str, Any]:
+    """
+    Fast (<3 ms) Excess-Green + HSV vegetation presence gate on raw RGB frames
+    to prevent closed-world plant-organ false detections on non-plant/indoor scenes.
+    """
+    small = cv2.resize(raw_bgr, (320, 240), interpolation=cv2.INTER_AREA)
+    img_f = small.astype(np.float32) / 255.0
+    b, g, r = img_f[:, :, 0], img_f[:, :, 1], img_f[:, :, 2]
+
+    exg = 2.0 * g - r - b
+    exg_ratio = float((exg > 0.05).mean())
+
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
+    hsv_veg_ratio = float(((h >= 22) & (h <= 95) & (s >= 35) & (v >= 25)).mean())
+
+    is_canopy = (hsv_veg_ratio >= min_hsv_ratio) and (exg_ratio >= min_exg_ratio)
+    return {
+        "is_canopy": bool(is_canopy),
+        "hsv_veg_pct": round(hsv_veg_ratio * 100.0, 1),
+        "exg_pct": round(exg_ratio * 100.0, 1),
+        "reason": (
+            "Plant canopy vegetation detected."
+            if is_canopy
+            else f"No plant canopy detected (HSV Veg {hsv_veg_ratio*100:.1f}% < {min_hsv_ratio*100:.0f}% or ExG {exg_ratio*100:.1f}% < {min_exg_ratio*100:.0f}%)."
+        ),
+    }
+
+
 def generate_hsie_outputs(raw_bgr: np.ndarray) -> Dict[str, Any]:
     """Runs Depth Anything V2 + RGB->HSI + HSIE fusion [H, S, Depth] on a BGR image."""
     processor, depth_model = get_depth_model()
