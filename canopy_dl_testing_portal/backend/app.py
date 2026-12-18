@@ -14,8 +14,8 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import BASE_DIR, REALTIME_DIR, ALLOWED_EXTENSIONS, MAX_IMAGE_UPLOAD_BYTES, MODEL_SPECS
-from .hsie import generate_hsie_outputs
-from .segmenter import get_all_models_status, segment_hsie_image
+from .hsie import generate_hsie_outputs, check_plant_canopy_presence
+from .segmenter import get_all_models_status, segment_hsie_image, CLASS_NAMES
 
 logger = logging.getLogger("dl_testing_portal")
 logging.basicConfig(level=logging.INFO)
@@ -37,6 +37,7 @@ def _execute_prediction(
     image_bytes: bytes,
     model_key: str = "model1",
     already_hsie: bool = False,
+    canopy_gate: bool = True,
     conf_mode: str = "tta_field",
     conf_override: Optional[float] = None,
 ) -> Dict[str, Any]:
@@ -49,8 +50,49 @@ def _execute_prediction(
     h, w = raw_bgr.shape[:2]
     pred_dir = REALTIME_DIR / pred_id
     pred_dir.mkdir(parents=True, exist_ok=True)
-
     cv2.imwrite(str(pred_dir / "raw.png"), raw_bgr)
+
+    canopy_check = {"is_canopy": True, "hsv_veg_pct": None, "exg_pct": None, "reason": "Bypassed (HSIE input or gate disabled)."}
+    if canopy_gate and not already_hsie:
+        canopy_check = check_plant_canopy_presence(raw_bgr)
+        if not canopy_check["is_canopy"]:
+            # Render clean banner on resized raw image without running Mask R-CNN
+            max_side = max(h, w)
+            scale = min(1.0, 1280.0 / max_side) if max_side > 1280 else 1.0
+            disp = cv2.resize(raw_bgr, (max(1, int(round(w * scale))), max(1, int(round(h * scale)))), interpolation=cv2.INTER_AREA)
+            cv2.rectangle(disp, (0, 0), (disp.shape[1], 42), (30, 41, 59), -1)
+            cv2.putText(disp, f"Canopy Gate: {canopy_check['reason']}", (12, 27), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (56, 189, 248), 2, cv2.LINE_AA)
+            cv2.imwrite(str(pred_dir / "segmented_raw.png"), disp)
+
+            empty_counts = {cname: 0 for cname in CLASS_NAMES[1:]}
+            empty_counts["total"] = 0
+            total_ms = round((time.perf_counter() - t_total) * 1000.0, 1)
+            result = {
+                "pred_id": pred_id,
+                "filename": orig_filename,
+                "width": w,
+                "height": h,
+                "model_key": model_key,
+                "model_display_name": MODEL_SPECS[model_key]["display_name"],
+                "already_hsie": already_hsie,
+                "canopy_detected": False,
+                "canopy_check": canopy_check,
+                "created_at": time.time(),
+                "timings_ms": {"hsie_ms": 0.0, "seg_ms": 0.0, "total_ms": total_ms},
+                "counts": empty_counts,
+                "detections": [],
+                "urls": {
+                    "raw_url": f"/api/realtime/files/{pred_id}/raw.png",
+                    "hsie_url": None,
+                    "depth_url": None,
+                    "hsi_url": None,
+                    "segmented_raw_url": f"/api/realtime/files/{pred_id}/segmented_raw.png",
+                    "segmented_hsie_url": None,
+                },
+            }
+            with open(pred_dir / "result.json", "w", encoding="utf-8") as f:
+                json.dump(result, f, indent=2)
+            return result
 
     hsie_ms = 0.0
     if already_hsie:
@@ -87,6 +129,8 @@ def _execute_prediction(
         "model_key": model_key,
         "model_display_name": seg_res["model_display_name"],
         "already_hsie": already_hsie,
+        "canopy_detected": True,
+        "canopy_check": canopy_check,
         "created_at": time.time(),
         "timings_ms": {"hsie_ms": hsie_ms, "seg_ms": seg_res["seg_ms"], "total_ms": total_ms},
         "counts": seg_res["counts"],
@@ -115,6 +159,7 @@ async def predict_image(
     file: UploadFile = File(...),
     model_key: str = Form("model1"),
     already_hsie: bool = Form(False),
+    canopy_gate: bool = Form(True),
     conf_mode: str = Form("tta_field"),
     conf_override: Optional[float] = Form(None),
 ):
@@ -140,6 +185,7 @@ async def predict_image(
             image_bytes,
             model_key,
             already_hsie,
+            canopy_gate,
             conf_mode,
             conf_override,
         )
