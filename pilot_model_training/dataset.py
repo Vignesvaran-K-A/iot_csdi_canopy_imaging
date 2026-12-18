@@ -20,6 +20,7 @@ LABEL_MAP = {
     "pre_mature": 4,
     "pre-mature": 4,
     "pre mature": 4,
+    "premature": 4,
     "mature_pod": 5,
     "mature-pod": 5,
     "mature pod": 5,
@@ -30,13 +31,16 @@ LABEL_MAP = {
     "post mature": 6,
     "post-mature": 6,
     "post_mature": 6,
+    "postmature": 6,
 }
 
 class CanopyDataset(Dataset):
-    def __init__(self, xml_source, image_root_dir, target_size=(1024, 768), transforms=None):
+    def __init__(self, xml_source, image_root_dir, target_size=(1024, 768), transforms=None, cache=False):
         self.image_root_dir = image_root_dir
         self.target_size = target_size
         self.transforms = transforms
+        self.cache_enabled = cache
+        self._cache = {}
         self.images = []
         self.image_sources = []
         self._filename_index = self._build_filename_index()
@@ -90,7 +94,6 @@ class CanopyDataset(Dataset):
         base_name = os.path.basename(norm_name)
         matches = self._filename_index.get(base_name, [])
         if matches:
-            # Prefer a match containing the same day folder if multiple exist
             parts = [p for p in norm_name.split('/') if p.startswith('day_')]
             if parts:
                 for m in matches:
@@ -100,24 +103,43 @@ class CanopyDataset(Dataset):
 
         return candidate1
 
+    @staticmethod
+    def _infer_day_tag(raw_name, resolved_path, xml_source):
+        """Extracts canonical day tag (e.g. 'day_11') from path or XML filename."""
+        import re
+        for text in (raw_name, resolved_path.replace('\\', '/'), xml_source):
+            m = re.search(r'day[_\s-]*(\d+(?:\.\d+)?)', text.lower())
+            if m:
+                num = m.group(1)
+                if '.' in num:
+                    whole, frac = num.split('.', 1)
+                    return f"day_{int(whole):02d}.{frac}"
+                return f"day_{int(num):02d}"
+        return "unknown_day"
+
     def get_image_meta(self, idx):
         """Returns source metadata for a dataset entry without loading tensors."""
         img_node = self.images[idx]
         raw_name = img_node.attrib['name'].replace('\\', '/')
-        day_tag = next((p for p in raw_name.split('/') if p.startswith('day_')), "unknown_day")
+        resolved = self._resolve_image_path(raw_name)
+        day_tag = self._infer_day_tag(raw_name, resolved, self.image_sources[idx])
         return {
             "idx": idx,
             "raw_name": raw_name,
             "file_name": os.path.basename(raw_name),
             "day_tag": day_tag,
             "xml_source": self.image_sources[idx],
-            "resolved_path": self._resolve_image_path(raw_name),
+            "resolved_path": resolved,
         }
 
     def __len__(self):
         return len(self.images)
 
-    def __getitem__(self, idx):
+    def _load_raw_sample(self, idx):
+        if self.cache_enabled and idx in self._cache:
+            cached_img, cached_target = self._cache[idx]
+            return cached_img.copy(), {k: v.clone() for k, v in cached_target.items()}
+
         img_node = self.images[idx]
         raw_name = img_node.attrib['name'].replace('\\', '/')
         img_path = self._resolve_image_path(raw_name)
@@ -185,7 +207,12 @@ class CanopyDataset(Dataset):
             "iscrowd": torch.zeros((len(labels),), dtype=torch.int64)
         }
 
+        if self.cache_enabled:
+            self._cache[idx] = (img.copy(), {k: v.clone() for k, v in target.items()})
+        return img, target
+
+    def __getitem__(self, idx):
+        img, target = self._load_raw_sample(idx)
         if self.transforms is not None:
             img, target = self.transforms(img, target)
-
         return img, target
