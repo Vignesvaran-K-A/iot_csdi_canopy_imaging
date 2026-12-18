@@ -178,3 +178,28 @@ python test_model.py --run-tta
 * **Deployed (`predict.py` Adaptive Thresholds + NMS `0.35`):** Micro Precision `69.5%` (+6.8 pp) | Recall `39.2%` | F1 `50.1%` | Macro F1 `37.9%` | Mean TP Mask IoU `81.8%` | Flower–Leaf Collisions `0/1 (0.0%)`
 
 All confusion matrices, PR curves, threshold sweeps, cross-day/scale charts, error gallery overlays, and CSV/JSON/Markdown reports are stored in [`test_results/`](test_results/TEST_REPORT.md).
+
+---
+
+## 8. Model 1 Upgrade — Attention-Deformable Mask R-CNN (Days 01–11)
+
+With **Dataset 10** (`59` images, `231` polygons) and **Dataset 11** (`60` images, `152` polygons) integrated alongside Days `01–09` (**373 total annotated images, 1,727 instances**), the dataset is partitioned into a **stratified 3-way leak-free split**:
+* **Train:** `259` images (gradient updates, Photometric jitter + Flip + Train-only Copy-Paste rare-class augmentation)
+* **Validation:** `57` images (epoch checkpointing by highest Validation Mask mAP@0.50 & threshold calibration)
+* **Locked Test:** `57` images (never seen during training, Copy-Paste bank, checkpointing, or calibration)
+* **Preserved Day 06 (`processed_day06.zip`):** Evaluated via annotation-free horizontal-flip TTA consistency (`81.7%` IoU consistency).
+
+### Architecture Upgrades (`model.py`, `augmentations.py`)
+* **Deformable Conv (`DeformConv2d`) + Coordinate Attention (`CoordinateAttention`)** on FPN levels `0–3` with zero-initialized residual gates.
+* **Small-organ RPN Anchor Tuning** (`16px..256px` across `0.5, 1.0, 2.0` aspect ratios).
+* **Class-Balanced Focal Loss** (`gamma=1.5`) weighted from Train split frequencies.
+
+### Separate Validation vs. Locked Test Benchmarks (`46.54M` params, `4.04–4.89 FPS`)
+| Split | Box mAP@0.50 | Mask mAP@0.50 | Mask mAP@0.75 | Mask mAP@[0.50:0.95] | Deployed Micro P / R / F1 | Macro F1 | Mean TP Mask IoU |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Validation (57 imgs)** | 69.80% | 69.47% | 55.70% | 50.28% | 68.5% / 63.4% / 65.9% | 69.4% | 84.9% |
+| **Locked Test (57 imgs)** | **57.40%** | **57.08%** | **48.19%** | **41.75%** | **60.2% / 60.7% / 60.4%** | **54.8%** | **86.8%** |
+
+* Validation reports & confusion matrices: [`val_results_model1/`](val_results_model1/TEST_REPORT.md)
+* Locked Test reports & confusion matrices: [`test_results_model1/`](test_results_model1/TEST_REPORT.md)
+* Training curves: [`canopy_model1_attn_deform_maskrcnn_training_curves.png`](canopy_model1_attn_deform_maskrcnn_training_curves.png)
