@@ -3,6 +3,7 @@ import sys
 import csv
 import glob
 import json
+import time
 import zipfile
 import argparse
 from io import BytesIO
@@ -20,7 +21,7 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 
 from dataset import CanopyDataset
-from model import get_instance_segmentation_model
+from model import get_instance_segmentation_model, get_attention_deformable_maskrcnn
 
 CLASS_NAMES = [
     "background",
@@ -134,14 +135,21 @@ def apply_filter_mode(pred_record, mode="raw", conf_thresh=0.50, class_threshold
 
 
 def run_inference_cache(model, dataset, indices, device, target_size=(1024, 768)):
-    """Runs single-pass Mask R-CNN inference on the specified dataset indices and caches GT + raw predictions."""
+    """Runs single-pass inference on the specified dataset indices and caches GT, predictions, and latency."""
     records = []
+    latencies_ms = []
     with torch.no_grad():
-        for idx in tqdm(indices, desc="Running inference on unseen test set"):
+        for idx in tqdm(indices, desc="Running inference"):
             img_pil, target = dataset[idx]
             meta = dataset.get_image_meta(idx)
             img_t = F.to_tensor(img_pil).unsqueeze(0).to(device)
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            t0 = time.perf_counter()
             preds = model(img_t)[0]
+            if device.type == "cuda":
+                torch.cuda.synchronize()
+            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
 
             raw_masks = preds["masks"].squeeze(1).cpu().numpy() if len(preds["masks"]) > 0 else np.zeros((0, target_size[1], target_size[0]), dtype=np.float32)
             records.append({
@@ -155,6 +163,7 @@ def run_inference_cache(model, dataset, indices, device, target_size=(1024, 768)
                 "labels": preds["labels"].cpu().numpy().astype(np.int64),
                 "scores": preds["scores"].cpu().numpy().astype(np.float32),
                 "masks": (raw_masks >= 0.5).astype(np.uint8),
+                "latency_ms": latencies_ms[-1],
             })
     return records
 
@@ -209,7 +218,6 @@ def evaluate_detection_and_cm(records, mode="raw", conf_thresh=0.50, class_thres
             bucket = "small" if g_area < 1024 else ("medium" if g_area < 9216 else "large")
             scale_stats[bucket]["gt"] += 1
 
-        # Compute IoU matrix (box or mask) and mask Dice
         if use_mask_iou:
             iou_mat, dice_mat = mask_iou_and_dice_np(gt_masks, pm)
         else:
@@ -217,7 +225,6 @@ def evaluate_detection_and_cm(records, mode="raw", conf_thresh=0.50, class_thres
             _, dice_mat = mask_iou_and_dice_np(gt_masks, pm)
         mask_iou_mat, _ = mask_iou_and_dice_np(gt_masks, pm) if not use_mask_iou else (iou_mat, dice_mat)
 
-        # Confidence-ordered matching for confusion matrix
         order = np.argsort(-ps)
         matched_gt = set()
         img_tp, img_fp, img_fn = 0, 0, 0
@@ -387,7 +394,6 @@ def compute_coco_ap(records, use_mask=True, iou_thresholds=(0.50,), apply_nms=Fa
                 ap_table[c][t] = None
             continue
 
-        # Gather all predictions of class c across images
         preds_c = []
         gt_by_img = {}
         for img_i, rec in enumerate(records):
@@ -407,9 +413,7 @@ def compute_coco_ap(records, use_mask=True, iou_thresholds=(0.50,), apply_nms=Fa
 
         preds_c.sort(key=lambda x: -x[0])
 
-        # Precompute IoU of each prediction against that image's class-c GTs
         matched_iou_per_pred = []
-        img_pred_cache = {}
         for score, img_i, p_box, p_mask in preds_c:
             gts = gt_by_img[img_i]
             if len(gts["boxes"]) == 0:
@@ -447,7 +451,6 @@ def compute_coco_ap(records, use_mask=True, iou_thresholds=(0.50,), apply_nms=Fa
             recalls = tp_cum / total_gt_c
             precisions = tp_cum / np.maximum(tp_cum + fp_cum, 1e-6)
 
-            # Precision envelope & 101-point interpolation
             mrec = np.concatenate(([0.0], recalls, [1.0]))
             mpre = np.concatenate(([0.0], precisions, [0.0]))
             for i in range(len(mpre) - 2, -1, -1):
@@ -576,7 +579,6 @@ def plot_day_and_scale_breakdown(deployed_res, out_path):
     """Plots cross-day generalization and instance-scale recall/precision."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 5.2))
 
-    # Left: Day-by-Day
     days = list(deployed_res["by_day"].keys())
     precs = [deployed_res["by_day"][d]["precision"] * 100 for d in days]
     recs = [deployed_res["by_day"][d]["recall"] * 100 for d in days]
@@ -594,7 +596,6 @@ def plot_day_and_scale_breakdown(deployed_res, out_path):
     axes[0].grid(axis="y", alpha=0.3)
     axes[0].legend()
 
-    # Right: Object Scale Recall
     buckets = ["small", "medium", "large"]
     labels_s = ["Small\n(<32² px)", "Medium\n(32²–96² px)", "Large\n(>96² px)"]
     scale_rec = [
@@ -664,13 +665,13 @@ def export_error_gallery(dataset, records, deployed_res, out_dir, top_k=6):
         cv2.imwrite(out_file, combined)
 
 
-def run_unannotated_tta_stress_test(model, root_dir, device, out_dir, max_per_day=5):
+def run_unannotated_tta_stress_test(model, root_dir, device, out_dir, max_per_day=8):
     """
-    Annotation-free reliability check on unannotated days (Day 06, Day 10, Day 11)
+    Annotation-free reliability check on preserved unannotated Day 06
     using horizontal-flip Test-Time Augmentation (TTA) IoU consistency.
     """
     zip_candidates = sorted(glob.glob(os.path.join(root_dir, "dataset_day_*", "processed_day*.zip")))
-    target_zips = [z for z in zip_candidates if any(tag in os.path.basename(z) for tag in ("day06", "day_10", "day_11"))]
+    target_zips = [z for z in zip_candidates if "day06" in os.path.basename(z).lower()]
     if not target_zips:
         return {}
 
@@ -712,7 +713,6 @@ def run_unannotated_tta_stress_test(model, root_dir, device, out_dir, max_per_da
                 b1, l1, s1, m1 = filter_deployed(p1)
                 b2, l2, s2, m2 = filter_deployed(p2)
 
-                # Unflip boxes & masks from flipped prediction back to original coordinates
                 if len(b2) > 0:
                     b2_unflip = b2.copy()
                     b2_unflip[:, 0] = target_w - b2[:, 2]
@@ -742,7 +742,7 @@ def run_unannotated_tta_stress_test(model, root_dir, device, out_dir, max_per_da
     return results
 
 
-def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_ap_coco, best_thresh, tta_res, out_dir, total_test_imgs):
+def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_ap_coco, best_thresh, tta_res, out_dir, total_test_imgs, model_meta=None, active_thresholds=None):
     """Exports per-class CSV, full JSON summary, and human-readable TEST_REPORT.md."""
     csv_path = os.path.join(out_dir, "per_class_metrics.csv")
     with open(csv_path, "w", newline="", encoding="utf-8") as f:
@@ -770,6 +770,8 @@ def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_a
                 ])
 
     summary = {
+        "model_meta": model_meta or {},
+        "active_thresholds": {CLASS_NAMES[k]: v for k, v in (active_thresholds or DEPLOYED_THRESHOLDS).items()},
         "test_images": total_test_imgs,
         "raw_mode": {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in raw_res.items()},
         "deployed_mode": {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in deployed_res.items()},
@@ -786,12 +788,15 @@ def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_a
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
 
-    # Markdown report
+    m_info = model_meta or {}
+    arch_str = m_info.get("arch", "baseline_maskrcnn")
+    ckpt_str = m_info.get("weights_name", "canopy_maskrcnn.pth")
+    split_desc = m_info.get("split_desc", f"{total_test_imgs} unseen images")
     lines = [
-        "# Independent Test Evaluation Report (Zero-Leakage Unseen Days)",
+        f"# Independent Test Evaluation Report ({arch_str})",
         "",
-        f"- **Evaluated Checkpoint:** `canopy_maskrcnn.pth` (as-is, trained on Days 02, 03, 04, 05, 07, 08)",
-        f"- **Independent Unseen Test Set:** Days `01`, `05.1`, `09` (**{total_test_imgs} images**, **{deployed_res['aggregate']['total_gt']} instances**)",
+        f"- **Evaluated Checkpoint:** `{ckpt_str}` (`{m_info.get('params_millions', 0):.2f}M` params, `{m_info.get('weights_mb', 0):.1f} MB`, `{m_info.get('fps', 0):.2f} FPS` / `{m_info.get('mean_latency_ms', 0):.1f} ms/img`)",
+        f"- **Test Partition:** {split_desc} (**{total_test_imgs} images**, **{deployed_res['aggregate']['total_gt']} instances**)",
         "",
         "## 1. Aggregate COCO & Instance Metrics",
         f"- **Box mAP@0.50:** {box_ap_res['map_per_thresh'][0.50]*100:.2f}%",
@@ -813,7 +818,7 @@ def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_a
     lines += [
         "",
         "## 2. Per-Class Performance (Deployed Pipeline: Adaptive Thresholds + NMS 0.35)",
-        "| Class | GT | TP | FP | FN | Precision | Recall | F1 | Mask IoU | Mask AP@0.50 | Optimal Conf |",
+        "| Class | GT | TP | FP | FN | Precision | Recall | F1 | Mask IoU | Mask AP@0.50 | Test F1-Opt Conf |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for c in range(1, 7):
@@ -853,46 +858,86 @@ def save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_a
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Independent zero-leakage test evaluation for Canopy Mask R-CNN.")
+    parser = argparse.ArgumentParser(description="Independent zero-leakage test evaluation for Canopy Models.")
     parser.add_argument("--data-root", type=str, default=None, help="Root directory containing datasets and weights.")
-    parser.add_argument("--weights", type=str, default=None, help="Path to canopy_maskrcnn.pth.")
-    parser.add_argument("--xmls", nargs="+", default=None, help="Explicit list of unseen test XML files.")
+    parser.add_argument("--arch", type=str, default="baseline_maskrcnn",
+                        choices=["baseline_maskrcnn", "attn_deform_maskrcnn"],
+                        help="Model architecture corresponding to the checkpoint.")
+    parser.add_argument("--weights", type=str, default=None, help="Path to model .pth weights.")
+    parser.add_argument("--manifest", type=str, default=None, help="Split manifest JSON from train.py.")
+    parser.add_argument("--split", type=str, default="test", choices=["test", "val"], help="Which manifest partition to evaluate.")
+    parser.add_argument("--calibration", type=str, default=None, help="Optional validation-calibrated thresholds JSON.")
+    parser.add_argument("--xmls", nargs="+", default=None, help="Explicit list of unseen test XML files (when no manifest is given).")
     parser.add_argument("--out-dir", type=str, default=None, help="Output directory for confusion matrices and reports.")
     parser.add_argument("--iou", type=float, default=0.50, help="IoU threshold for confusion matrix matching.")
     parser.add_argument("--conf", type=float, default=0.50, help="Raw mode confidence threshold.")
-    parser.add_argument("--run-tta", action="store_true", help="Also run TTA flip-consistency on unannotated Days 06/10/11.")
+    parser.add_argument("--run-tta", action="store_true", help="Also run TTA flip-consistency on unannotated Day 06.")
     args = parser.parse_args()
 
     device = torch.device("cuda") if torch.cuda.is_available() else torch.device("cpu")
-    print(f"Running independent test suite on: {device}")
+    print(f"Running independent test suite ({args.arch}) on: {device}")
 
     root_dir = os.path.abspath(args.data_root) if args.data_root else resolve_project_root()
-    weights_path = args.weights or os.path.join(root_dir, "canopy_maskrcnn.pth")
+    default_ckpt = "canopy_model1_attn_deform_maskrcnn.pth" if args.arch == "attn_deform_maskrcnn" else "canopy_maskrcnn.pth"
+    weights_path = args.weights or os.path.join(root_dir, default_ckpt)
     if not os.path.exists(weights_path):
         print(f"Error: Weights file not found at {weights_path}")
-        return
-
-    xml_files = args.xmls if args.xmls else [os.path.join(root_dir, p) for p in DEFAULT_TEST_XMLS]
-    xml_files = [x for x in xml_files if os.path.exists(x)]
-    if not xml_files:
-        print("Error: No unseen test XML files found.")
         return
 
     out_dir = args.out_dir or os.path.join(root_dir, "test_results")
     os.makedirs(out_dir, exist_ok=True)
 
-    model = get_instance_segmentation_model(num_classes=NUM_CLASSES)
+    active_thresholds = dict(DEPLOYED_THRESHOLDS)
+    if args.calibration and os.path.exists(args.calibration):
+        with open(args.calibration, "r", encoding="utf-8") as f:
+            cal = json.load(f)
+        for k, v in cal.get("optimal_thresholds", {}).items():
+            active_thresholds[int(k)] = float(v)
+        print(f"Loaded validation-calibrated thresholds: {active_thresholds}")
+
+    if args.arch == "attn_deform_maskrcnn":
+        model = get_attention_deformable_maskrcnn(num_classes=NUM_CLASSES, pretrained=False)
+    else:
+        model = get_instance_segmentation_model(num_classes=NUM_CLASSES)
+
     model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
     model.to(device)
     model.eval()
 
-    dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
-    indices = list(range(len(dataset)))
+    if args.manifest and os.path.exists(args.manifest):
+        with open(args.manifest, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+        xml_files = manifest["xml_files"]
+        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
+        indices = manifest[f"{args.split}_indices"]
+        split_desc = f"Manifest '{args.split.upper()}' split ({manifest['split_mode']}, seed={manifest['seed']})"
+    else:
+        xml_files = args.xmls if args.xmls else [os.path.join(root_dir, p) for p in DEFAULT_TEST_XMLS]
+        xml_files = [x for x in xml_files if os.path.exists(x)]
+        if not xml_files:
+            print("Error: No unseen test XML files found.")
+            return
+        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
+        indices = list(range(len(dataset)))
+        split_desc = "Unseen cross-day XMLs"
 
     records = run_inference_cache(model, dataset, indices, device)
+    latencies = [r["latency_ms"] for r in records]
+    mean_lat = float(np.mean(latencies)) if latencies else 0.0
+    params_m = sum(p.numel() for p in model.parameters()) / 1e6
+    weights_mb = os.path.getsize(weights_path) / (1024 * 1024)
+    model_meta = {
+        "arch": args.arch,
+        "weights_name": os.path.basename(weights_path),
+        "params_millions": params_m,
+        "weights_mb": weights_mb,
+        "mean_latency_ms": mean_lat,
+        "fps": 1000.0 / max(mean_lat, 1e-6),
+        "split_desc": split_desc,
+    }
 
     raw_res = evaluate_detection_and_cm(records, mode="raw", conf_thresh=args.conf, iou_thresh=args.iou)
-    deployed_res = evaluate_detection_and_cm(records, mode="deployed", conf_thresh=args.conf, iou_thresh=args.iou)
+    deployed_res = evaluate_detection_and_cm(records, mode="deployed", conf_thresh=args.conf, class_thresholds=active_thresholds, iou_thresh=args.iou)
 
     box_ap_res = compute_coco_ap(records, use_mask=False, iou_thresholds=(0.50,))
     mask_ap_res = compute_coco_ap(records, use_mask=True, iou_thresholds=(0.50,))
@@ -903,31 +948,30 @@ def main():
 
     tta_res = {}
     if args.run_tta:
-        print("\nRunning annotation-free TTA consistency test on unannotated Days 06/10/11...")
+        print("\nRunning annotation-free TTA consistency test on preserved unannotated Day 06...")
         tta_res = run_unannotated_tta_stress_test(model, root_dir, device, os.path.join(out_dir, "unannotated_tta"))
 
-    # Visual artifacts
     plot_confusion_matrix(
         raw_res["confusion_matrix"],
-        f"Unseen Test Confusion Matrix — Raw (Conf>={args.conf:.2f}, IoU>={args.iou:.2f})",
+        f"{args.arch} Confusion Matrix — Raw (Conf>={args.conf:.2f}, IoU>={args.iou:.2f})",
         os.path.join(out_dir, "confusion_matrix_raw_counts.png"),
         normalize=False,
     )
     plot_confusion_matrix(
         raw_res["confusion_matrix"],
-        f"Unseen Test Confusion Matrix (%) — Raw (Conf>={args.conf:.2f})",
+        f"{args.arch} Confusion Matrix (%) — Raw (Conf>={args.conf:.2f})",
         os.path.join(out_dir, "confusion_matrix_raw_normalized.png"),
         normalize=True,
     )
     plot_confusion_matrix(
         deployed_res["confusion_matrix"],
-        f"Unseen Test Confusion Matrix — Deployed (Adaptive + NMS 0.35)",
+        f"{args.arch} Confusion Matrix — Deployed (Calibrated + NMS 0.35)",
         os.path.join(out_dir, "confusion_matrix_deployed_counts.png"),
         normalize=False,
     )
     plot_confusion_matrix(
         deployed_res["confusion_matrix"],
-        f"Unseen Test Confusion Matrix (%) — Deployed (Adaptive + NMS 0.35)",
+        f"{args.arch} Confusion Matrix (%) — Deployed (Calibrated + NMS 0.35)",
         os.path.join(out_dir, "confusion_matrix_deployed_normalized.png"),
         normalize=True,
     )
@@ -936,17 +980,21 @@ def main():
     plot_day_and_scale_breakdown(deployed_res, os.path.join(out_dir, "cross_day_and_scale_performance.png"))
     export_error_gallery(dataset, records, deployed_res, os.path.join(out_dir, "error_gallery"), top_k=6)
 
-    save_csv_and_markdown(raw_res, deployed_res, box_ap_res, mask_ap_res, mask_ap_coco, best_thresh, tta_res, out_dir, len(dataset))
+    save_csv_and_markdown(
+        raw_res, deployed_res, box_ap_res, mask_ap_res, mask_ap_coco,
+        best_thresh, tta_res, out_dir, len(indices),
+        model_meta=model_meta, active_thresholds=active_thresholds,
+    )
 
-    # Console summary
     print("\n" + "=" * 78)
-    print(f"   INDEPENDENT TEST SUMMARY — {len(dataset)} UNSEEN IMAGES (DAYS 01, 05.1, 09)")
+    print(f"   INDEPENDENT TEST SUMMARY ({args.arch}) — {len(indices)} IMAGES")
+    print(f"   Params: {params_m:.2f}M | Size: {weights_mb:.1f} MB | Speed: {model_meta['fps']:.2f} FPS ({mean_lat:.1f} ms)")
     print("=" * 78)
     print(f"Box mAP@0.50: {box_ap_res['map_per_thresh'][0.50]*100:.2f}% | "
           f"Mask mAP@0.50: {mask_ap_res['map_per_thresh'][0.50]*100:.2f}% | "
           f"Mask mAP@0.75: {mask_ap_coco['map_per_thresh'][0.75]*100:.2f}% | "
           f"Mask mAP@[0.50:0.95]: {mask_ap_coco['overall_map']*100:.2f}%")
-    for title, r in (("RAW (conf>=0.50)", raw_res), ("DEPLOYED (Adaptive + NMS 0.35)", deployed_res)):
+    for title, r in (("RAW (conf>=0.50)", raw_res), ("DEPLOYED (Calibrated + NMS 0.35)", deployed_res)):
         a = r["aggregate"]
         print(f"\n[{title}] Micro P={a['micro_precision']*100:.1f}% | R={a['micro_recall']*100:.1f}% | "
               f"F1={a['micro_f1']*100:.1f}% | Macro F1={a['macro_f1']*100:.1f}% | "
