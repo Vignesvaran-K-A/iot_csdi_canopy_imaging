@@ -47,6 +47,9 @@ DEFAULT_THRESHOLDS = {
     "baseline": {1: 0.70, 2: 0.50, 3: 0.50, 4: 0.50, 5: 0.50, 6: 0.50},
 }
 
+FIELD_RECALL_THRESHOLDS = {1: 0.38, 2: 0.42, 3: 0.45, 4: 0.45, 5: 0.48, 6: 0.50}
+HIGH_RECALL_THRESHOLDS = {1: 0.30, 2: 0.35, 3: 0.38, 4: 0.38, 5: 0.40, 6: 0.42}
+
 TARGET_SIZE = (1024, 768)
 
 
@@ -121,7 +124,11 @@ class AttentionDeformableFPN(nn.Module):
 
 
 def build_baseline_maskrcnn(num_classes: int = 7):
-    model = torchvision.models.detection.maskrcnn_resnet50_fpn(weights=None, weights_backbone=None)
+    model = torchvision.models.detection.maskrcnn_resnet50_fpn(
+        weights=None,
+        weights_backbone=None,
+        box_detections_per_img=150,
+    )
     in_features = model.roi_heads.box_predictor.cls_score.in_features
     model.roi_heads.box_predictor = FastRCNNPredictor(in_features, num_classes)
     in_features_mask = model.roi_heads.mask_predictor.conv5_mask.in_channels
@@ -134,7 +141,7 @@ def build_model1_attn_deform_maskrcnn(num_classes: int = 7):
         weights=None,
         weights_backbone=None,
         box_detections_per_img=150,
-        rpn_post_nms_top_n_test=1000,
+        rpn_post_nms_top_n_test=1200,
     )
     model.backbone.fpn = AttentionDeformableFPN(model.backbone.fpn, out_channels=256)
     model.rpn.anchor_generator = AnchorGenerator(
@@ -207,6 +214,146 @@ def get_loaded_model(model_key: str = "model1"):
     return model, thresholds
 
 
+def _fuse_tta_predictions(p_orig: Dict[str, torch.Tensor], p_flip: Dict[str, torch.Tensor], img_w: int):
+    """
+    Fuses Original + Horizontally-Flipped detections:
+    - Matching same-class predictions (Box IoU >= 0.45) get consensus score boost (+0.07 over max) & averaged masks/boxes.
+    - Unmatched single-view predictions are slightly damped (* 0.90) to suppress view-specific ghost false positives.
+    """
+    b1 = p_orig["boxes"].float().cpu()
+    l1 = p_orig["labels"].cpu()
+    s1 = p_orig["scores"].float().cpu()
+    m1 = p_orig["masks"][:, 0].float().cpu() if len(p_orig["masks"]) > 0 else torch.zeros((0, TARGET_SIZE[1], TARGET_SIZE[0]))
+
+    b2_raw = p_flip["boxes"].float().cpu()
+    l2 = p_flip["labels"].cpu()
+    s2 = p_flip["scores"].float().cpu()
+    m2_raw = p_flip["masks"][:, 0].float().cpu() if len(p_flip["masks"]) > 0 else torch.zeros((0, TARGET_SIZE[1], TARGET_SIZE[0]))
+
+    b2 = b2_raw.clone()
+    if len(b2) > 0:
+        b2[:, 0] = img_w - b2_raw[:, 2]
+        b2[:, 2] = img_w - b2_raw[:, 0]
+    m2 = torch.flip(m2_raw, dims=[2]) if len(m2_raw) > 0 else m2_raw
+
+    # Pre-filter noisy micro proposals < 0.15 before matching
+    k1 = s1 >= 0.15
+    k2 = s2 >= 0.15
+    b1, l1, s1, m1 = b1[k1], l1[k1], s1[k1], m1[k1]
+    b2, l2, s2, m2 = b2[k2], l2[k2], s2[k2], m2[k2]
+
+    if len(s1) == 0 and len(s2) == 0:
+        return b1, l1, s1, m1
+    if len(s1) == 0:
+        return b2, l2, s2 * 0.90, m2
+    if len(s2) == 0:
+        return b1, l1, s1 * 0.90, m1
+
+    ious = ops.box_iou(b1, b2)
+    same_cls = l1[:, None] == l2[None, :]
+    ious = ious * same_cls.float()
+
+    used_2 = set()
+    out_boxes, out_labels, out_scores, out_masks = [], [], [], []
+
+    for i in range(len(s1)):
+        row = ious[i]
+        best_j = int(torch.argmax(row).item())
+        best_iou = float(row[best_j].item())
+        if best_iou >= 0.45 and best_j not in used_2:
+            used_2.add(best_j)
+            w_sum = float(s1[i] + s2[best_j]) + 1e-6
+            w1, w2 = float(s1[i]) / w_sum, float(s2[best_j]) / w_sum
+            out_boxes.append(w1 * b1[i] + w2 * b2[best_j])
+            out_masks.append(w1 * m1[i] + w2 * m2[best_j])
+            out_labels.append(l1[i])
+            consensus_score = min(0.99, max(float(s1[i]), float(s2[best_j])) + 0.07)
+            out_scores.append(torch.tensor(consensus_score, dtype=torch.float32))
+        else:
+            out_boxes.append(b1[i])
+            out_masks.append(m1[i])
+            out_labels.append(l1[i])
+            out_scores.append(s1[i] * 0.90)
+
+    for j in range(len(s2)):
+        if j not in used_2:
+            out_boxes.append(b2[j])
+            out_masks.append(m2[j])
+            out_labels.append(l2[j])
+            out_scores.append(s2[j] * 0.90)
+
+    return (
+        torch.stack(out_boxes),
+        torch.stack(out_labels),
+        torch.stack(out_scores),
+        torch.stack(out_masks),
+    )
+
+
+def _smart_two_tier_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch.Tensor, masks_prob: torch.Tensor):
+    """
+    Tier 0: Drops hollow/degenerate masks (mask_area < 64 px or fill_ratio < 0.08 of bounding box).
+    Tier 1: Per-class box NMS (IoU=0.45) removes duplicate same-class detections.
+    Tier 2: Mask-aware suppression removes competing reproductive labels (or duplicate same-class spans)
+            when pixel masks overlap heavily, without suppressing background leaves behind pods.
+    """
+    if len(scores) == 0:
+        return torch.empty((0,), dtype=torch.long)
+
+    raw_bins = (masks_prob >= 0.5).float()
+    mask_areas = raw_bins.reshape(len(scores), -1).sum(dim=1)
+    box_areas = (boxes[:, 2] - boxes[:, 0]).clamp(min=1.0) * (boxes[:, 3] - boxes[:, 1]).clamp(min=1.0)
+    fill_ratios = mask_areas / box_areas
+    valid_mask = torch.where((mask_areas >= 64.0) & (fill_ratios >= 0.08))[0]
+    if len(valid_mask) == 0:
+        return torch.empty((0,), dtype=torch.long)
+
+    boxes = boxes[valid_mask]
+    labels = labels[valid_mask]
+    scores = scores[valid_mask]
+    masks_prob = masks_prob[valid_mask]
+
+    keep_per_class = ops.batched_nms(boxes, scores, labels, iou_threshold=0.45)
+    boxes = boxes[keep_per_class]
+    labels = labels[keep_per_class]
+    scores = scores[keep_per_class]
+    masks_bin = (masks_prob[keep_per_class] >= 0.5).float().reshape(len(keep_per_class), -1)
+
+    order = torch.argsort(scores, descending=True)
+    accepted: List[int] = []
+
+    for idx_t in order:
+        idx = int(idx_t.item())
+        cur_lbl = int(labels[idx].item())
+        cur_mask = masks_bin[idx]
+        cur_area = float(cur_mask.sum().item())
+
+        suppressed = False
+        for prev in accepted:
+            prev_lbl = int(labels[prev].item())
+            prev_mask = masks_bin[prev]
+            inter = float((cur_mask * prev_mask).sum().item())
+            union = cur_area + float(prev_mask.sum().item()) - inter + 1e-6
+            mask_iou = inter / union
+            min_cover = inter / max(min(cur_area, float(prev_mask.sum().item())), 1e-6)
+
+            if cur_lbl == prev_lbl and (mask_iou >= 0.35 or min_cover >= 0.55):
+                suppressed = True
+                break
+            both_repro = (cur_lbl != 1) and (prev_lbl != 1)
+            if both_repro and (mask_iou >= 0.40 or min_cover >= 0.65):
+                suppressed = True
+                break
+            if (cur_lbl == 1 or prev_lbl == 1) and mask_iou >= 0.55:
+                suppressed = True
+                break
+
+        if not suppressed:
+            accepted.append(idx)
+
+    return valid_mask[keep_per_class[torch.tensor(accepted, dtype=torch.long)]]
+
+
 def _draw_detections_on_canvas(base_bgr, disp_w, disp_h, final_boxes, final_labels, final_scores, final_masks, sx_disp, sy_disp):
     canvas = cv2.resize(base_bgr, (disp_w, disp_h), interpolation=cv2.INTER_AREA)
     overlay = canvas.copy()
@@ -243,40 +390,58 @@ def segment_hsie_image(
     model_key: str = "model1",
     display_base_bgr: Optional[np.ndarray] = None,
     secondary_display_bgr: Optional[np.ndarray] = None,
+    conf_mode: str = "tta_field",
     conf_override: Optional[float] = None,
-    nms_iou: float = 0.35,
 ) -> Dict[str, Any]:
-    """Runs single-pass segmentation on HSIE image and renders RGB + HSIE overlays."""
-    model, thresholds = get_loaded_model(model_key)
+    """
+    Runs Model 1 or Baseline on an HSIE image with optional batched Horizontal-Flip TTA
+    and Smart Two-Tier NMS (preserving background leaves behind foreground pods/flowers).
+    """
+    model, calib_thresholds = get_loaded_model(model_key)
     t0 = time.perf_counter()
 
     orig_h, orig_w = hsie_bgr.shape[:2]
     hsie_rgb = cv2.cvtColor(hsie_bgr, cv2.COLOR_BGR2RGB)
     pil_resized = Image.fromarray(hsie_rgb).resize(TARGET_SIZE, Image.BILINEAR)
-    img_tensor = F_tv.to_tensor(pil_resized).unsqueeze(0).to(DEVICE)
+    t_orig = F_tv.to_tensor(pil_resized).to(DEVICE)
 
+    use_tta = conf_mode in ("tta_field", "high_recall") or (conf_override is not None and conf_mode != "calibrated")
     use_amp = DEVICE.startswith("cuda") and torch.cuda.is_available()
+
     with torch.no_grad():
         with torch.amp.autocast("cuda", enabled=use_amp):
-            preds = model(img_tensor)[0]
+            if use_tta:
+                t_flip = torch.flip(t_orig, dims=[2])
+                preds_list = model([t_orig, t_flip])
+                boxes, labels, scores, masks_prob = _fuse_tta_predictions(preds_list[0], preds_list[1], TARGET_SIZE[0])
+            else:
+                p0 = model([t_orig])[0]
+                boxes = p0["boxes"].float().cpu()
+                labels = p0["labels"].cpu()
+                scores = p0["scores"].float().cpu()
+                masks_prob = p0["masks"][:, 0].float().cpu() if len(p0["masks"]) > 0 else torch.zeros((0, TARGET_SIZE[1], TARGET_SIZE[0]))
 
-    scores = preds["scores"].float().cpu()
-    labels = preds["labels"].cpu()
-    boxes = preds["boxes"].float().cpu()
-    masks = preds["masks"].float().cpu()
+    if conf_override is not None:
+        active_thresh = {c: float(conf_override) for c in range(1, 7)}
+    elif conf_mode == "high_recall":
+        active_thresh = HIGH_RECALL_THRESHOLDS
+    elif conf_mode == "tta_field":
+        active_thresh = FIELD_RECALL_THRESHOLDS
+    else:
+        active_thresh = calib_thresholds
 
     keep_indices = [
         i for i in range(len(scores))
-        if float(scores[i].item()) >= (float(conf_override) if conf_override is not None else thresholds.get(int(labels[i].item()), 0.50))
+        if float(scores[i].item()) >= active_thresh.get(int(labels[i].item()), 0.50)
     ]
 
     if keep_indices:
-        fb, fl, fs, fm = boxes[keep_indices], labels[keep_indices], scores[keep_indices], masks[keep_indices]
-        nms_keep = ops.nms(fb, fs, iou_threshold=nms_iou)
-        final_boxes = fb[nms_keep].numpy()
-        final_labels = fl[nms_keep].numpy()
-        final_scores = fs[nms_keep].numpy()
-        final_masks = (fm[nms_keep, 0].numpy() >= 0.5).astype(np.uint8)
+        fb, fl, fs, fm = boxes[keep_indices], labels[keep_indices], scores[keep_indices], masks_prob[keep_indices]
+        final_idx = _smart_two_tier_nms(fb, fl, fs, fm)
+        final_boxes = fb[final_idx].numpy()
+        final_labels = fl[final_idx].numpy()
+        final_scores = fs[final_idx].numpy()
+        final_masks = (fm[final_idx].numpy() >= 0.5).astype(np.uint8)
     else:
         final_boxes = np.zeros((0, 4), dtype=np.float32)
         final_labels = np.zeros((0,), dtype=np.int64)
@@ -322,6 +487,8 @@ def segment_hsie_image(
         "counts": counts,
         "detections": detections,
         "seg_ms": round(seg_ms, 1),
+        "tta_used": use_tta,
+        "conf_mode": conf_mode,
         "model_key": model_key,
         "model_display_name": MODEL_SPECS[model_key]["display_name"],
     }
