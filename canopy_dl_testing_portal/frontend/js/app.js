@@ -13,6 +13,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const fileNameEl = document.getElementById("file-name");
   const fileSizeEl = document.getElementById("file-size");
   const removeBtn = document.getElementById("remove-btn");
+  const canopyGate = document.getElementById("canopy-gate");
   const alreadyHsie = document.getElementById("already-hsie");
   const confMode = document.getElementById("conf-mode");
   const predictBtn = document.getElementById("predict-btn");
@@ -29,6 +30,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const timingText = document.getElementById("timing-text");
   const totalBadge = document.getElementById("total-badge");
   const countsGrid = document.getElementById("counts-grid");
+  const canopyGateBanner = document.getElementById("canopy-gate-banner");
+  const canopyGateMsg = document.getElementById("canopy-gate-msg");
   const outputImg = document.getElementById("output-img");
   const outputWrapper = document.getElementById("output-wrapper");
   const detectionsTbody = document.getElementById("detections-tbody");
@@ -171,6 +174,7 @@ document.addEventListener("DOMContentLoaded", () => {
     formData.append("file", file);
     formData.append("model_key", modelSelect.value);
     formData.append("already_hsie", alreadyHsie.checked ? "true" : "false");
+    formData.append("canopy_gate", canopyGate.checked ? "true" : "false");
     const modeVal = confMode.value;
     if (["tta_field", "high_recall", "calibrated"].includes(modeVal)) {
       formData.append("conf_mode", modeVal);
@@ -206,7 +210,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const t = data.timings_ms || {};
     timingText.textContent = `HSIE: ${t.hsie_ms ?? 0} ms | Model: ${t.seg_ms ?? 0} ms | Total: ${t.total_ms ?? 0} ms (${data.width}x${data.height})`;
     const n = data.counts?.total ?? 0;
-    totalBadge.textContent = `${n} detection${n === 1 ? "" : "s"}`;
+    totalBadge.textContent = data.canopy_detected === false ? "Non-Canopy Blocked" : `${n} detection${n === 1 ? "" : "s"}`;
+
+    if (data.canopy_detected === false) {
+      canopyGateBanner.classList.remove("hidden");
+      canopyGateMsg.textContent = `${data.canopy_check?.reason || "No plant canopy detected."} Uncheck "Plant Canopy Gate" to force segmentation anyway.`;
+    } else {
+      canopyGateBanner.classList.add("hidden");
+    }
 
     countsGrid.innerHTML = "";
     CLASS_META.forEach((cm) => {
@@ -239,9 +250,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const u = activeResult.urls;
     const map = {
       segmented_raw: u.segmented_raw_url,
-      segmented_hsie: u.segmented_hsie_url,
-      hsie: u.hsie_url,
-      depth: u.depth_url || u.hsie_url,
+      segmented_hsie: u.segmented_hsie_url || u.segmented_raw_url,
+      hsie: u.hsie_url || u.raw_url,
+      depth: u.depth_url || u.hsie_url || u.raw_url,
       raw: u.raw_url,
     };
     outputImg.src = map[activeView] || u.segmented_raw_url;
