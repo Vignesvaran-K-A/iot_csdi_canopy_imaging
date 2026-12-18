@@ -113,12 +113,14 @@
             <span>Already HSIE-enhanced</span>
           </label>
           <label class="flex items-center gap-2 text-slate-300">
-            <span class="text-slate-400">Threshold:</span>
+            <span class="text-slate-400">Mode:</span>
             <select id="conf-mode" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
-              <option value="auto">Calibrated (Auto)</option>
-              <option value="0.35">0.35 (High Recall)</option>
-              <option value="0.50">0.50 (Balanced)</option>
-              <option value="0.65">0.65 (High Precision)</option>
+              <option value="tta_field">TTA + Field Recall (Recommended)</option>
+              <option value="high_recall">TTA + High Sensitivity</option>
+              <option value="calibrated">Strict Val-Calibrated</option>
+              <option value="0.35">Manual 0.35 + TTA</option>
+              <option value="0.50">Manual 0.50 + TTA</option>
+              <option value="0.65">Manual 0.65 + TTA</option>
             </select>
           </label>
         </div>
