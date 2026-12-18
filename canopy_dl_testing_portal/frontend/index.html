@@ -108,10 +108,16 @@
 
         <!-- Inference Options -->
         <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80 text-xs">
-          <label class="flex items-center gap-2 cursor-pointer select-none text-slate-300">
-            <input type="checkbox" id="already-hsie" class="rounded border-slate-600 bg-slate-800 text-emerald-500">
-            <span>Already HSIE-enhanced</span>
-          </label>
+          <div class="flex flex-wrap items-center gap-4">
+            <label class="flex items-center gap-2 cursor-pointer select-none text-slate-300" title="Skip organ segmentation if no plant vegetation is present">
+              <input type="checkbox" id="canopy-gate" checked class="rounded border-slate-600 bg-slate-800 text-emerald-500">
+              <span>Plant Canopy Gate</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer select-none text-slate-300">
+              <input type="checkbox" id="already-hsie" class="rounded border-slate-600 bg-slate-800 text-emerald-500">
+              <span>Already HSIE-enhanced</span>
+            </label>
+          </div>
           <label class="flex items-center gap-2 text-slate-300">
             <span class="text-slate-400">Mode:</span>
             <select id="conf-mode" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
@@ -164,6 +170,11 @@
         </div>
 
         <div id="counts-grid" class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center"></div>
+
+        <div id="canopy-gate-banner" class="hidden p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-200 text-xs flex items-center gap-2.5">
+          <i data-lucide="shield-alert" class="w-4 h-4 text-amber-400 shrink-0"></i>
+          <span id="canopy-gate-msg">No plant canopy detected.</span>
+        </div>
 
         <div class="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
           <button data-view="segmented_raw" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-emerald-400 bg-slate-800 shadow">Segmented (RGB)</button>
