@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Canopy DL Testing Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col antialiased selection:bg-emerald-500 selection:text-white">
+
+  <header class="border-b border-slate-800 bg-slate-900/80 backdrop-blur sticky top-0 z-40">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-emerald-500/20">
+          <i data-lucide="scan-search" class="w-5 h-5 text-white"></i>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold text-white tracking-tight flex items-center gap-2">
+            Canopy DL Testing Studio
+            <span class="text-xs px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 border border-cyan-500/20 font-medium">Real-Time Model Tester</span>
+          </h1>
+          <p class="text-xs text-slate-400">Live Instance Segmentation &amp; Organ Detection (Auto HSIE + Mask R-CNN)</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-3 text-xs">
+        <div class="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300">
+          <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+          <span id="status-text">Checking models...</span>
+        </div>
+        <div class="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700/60 text-slate-300">
+          <i data-lucide="cpu" class="w-3.5 h-3.5 text-emerald-400"></i>
+          <span id="device-indicator">Ready</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- LEFT: Input & Model Controls -->
+    <section class="lg:col-span-5 flex flex-col gap-5">
+      <div class="bg-slate-900/90 rounded-2xl border border-slate-800 p-6 shadow-xl flex flex-col gap-4">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="text-base font-semibold text-white flex items-center gap-2">
+              <i data-lucide="camera" class="w-5 h-5 text-emerald-400"></i>
+              Test Image Input
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Upload a raw camera photo or pre-processed HSIE PNG</p>
+          </div>
+          <button id="toggle-webcam-btn" class="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-slate-700 flex items-center gap-1.5 transition-colors">
+            <i data-lucide="video" class="w-3.5 h-3.5"></i>
+            <span>Use Camera</span>
+          </button>
+        </div>
+
+        <!-- Model Selection -->
+        <div class="space-y-1.5">
+          <label class="text-xs font-medium text-slate-300">Select Deep Learning Model</label>
+          <select id="model-select" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500">
+            <option value="model1">Model 1 — Attention-Deformable Mask R-CNN</option>
+            <option value="baseline">Baseline — Mask R-CNN ResNet-50-FPN</option>
+          </select>
+        </div>
+
+        <!-- Webcam Preview -->
+        <div id="webcam-container" class="hidden rounded-xl overflow-hidden border border-emerald-500/40 bg-black">
+          <video id="webcam-video" autoplay playsinline class="w-full max-h-64 object-contain mx-auto"></video>
+          <div class="p-3 bg-slate-900 border-t border-slate-800 flex items-center justify-between">
+            <span class="text-xs text-slate-400">Point at canopy &amp; snap</span>
+            <button id="snap-webcam-btn" class="px-4 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5">
+              <i data-lucide="aperture" class="w-3.5 h-3.5"></i>
+              <span>Capture &amp; Test</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Drag & Drop Zone -->
+        <div id="drop-zone" class="border-2 border-dashed border-slate-700 hover:border-emerald-500/60 rounded-xl p-8 text-center transition-all duration-200 cursor-pointer bg-slate-950/40 hover:bg-slate-950/70 group">
+          <input type="file" id="file-input" accept="image/*" class="hidden">
+          <div class="flex flex-col items-center justify-center gap-2.5">
+            <div class="w-12 h-12 rounded-full bg-slate-800 group-hover:bg-emerald-500/10 flex items-center justify-center text-slate-400 group-hover:text-emerald-400 transition-colors">
+              <i data-lucide="image-plus" class="w-6 h-6"></i>
+            </div>
+            <p class="text-sm font-medium text-slate-200">
+              <span class="text-emerald-400 underline underline-offset-2">Click to upload</span> or drag &amp; drop an image
+            </p>
+            <p class="text-xs text-slate-500">JPG, PNG, BMP, WEBP, TIFF</p>
+          </div>
+        </div>
+
+        <!-- Selected File Preview -->
+        <div id="selected-bar" class="hidden p-3 rounded-xl bg-slate-800/80 border border-slate-700 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 truncate">
+            <img id="preview-thumb" src="" alt="Preview" class="w-12 h-12 rounded-lg object-cover border border-slate-600 bg-black">
+            <div class="truncate">
+              <p id="file-name" class="text-sm font-medium text-slate-200 truncate">image.jpg</p>
+              <p id="file-size" class="text-xs text-slate-400">0 MB</p>
+            </div>
+          </div>
+          <button id="remove-btn" class="p-1.5 text-slate-400 hover:text-red-400 hover:bg-slate-700 rounded-lg transition-colors">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- Inference Options -->
+        <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/80 text-xs">
+          <label class="flex items-center gap-2 cursor-pointer select-none text-slate-300">
+            <input type="checkbox" id="already-hsie" class="rounded border-slate-600 bg-slate-800 text-emerald-500">
+            <span>Already HSIE-enhanced</span>
+          </label>
+          <label class="flex items-center gap-2 text-slate-300">
+            <span class="text-slate-400">Threshold:</span>
+            <select id="conf-mode" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-200">
+              <option value="auto">Calibrated (Auto)</option>
+              <option value="0.35">0.35 (High Recall)</option>
+              <option value="0.50">0.50 (Balanced)</option>
+              <option value="0.65">0.65 (High Precision)</option>
+            </select>
+          </label>
+        </div>
+
+        <button id="predict-btn" disabled class="w-full py-2.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20 transition-all">
+          <i data-lucide="play" class="w-4 h-4"></i>
+          <span id="predict-btn-text">Run Real-Time Inference</span>
+        </button>
+      </div>
+
+      <!-- Recent Prediction History -->
+      <div class="bg-slate-900/90 rounded-2xl border border-slate-800 p-5 shadow-xl">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-3 mb-3">
+          <h3 class="text-sm font-semibold text-white flex items-center gap-2">
+            <i data-lucide="history" class="w-4 h-4 text-emerald-400"></i>
+            Recent Test Predictions
+          </h3>
+          <span id="history-count" class="text-xs px-2 py-0.5 rounded bg-slate-800 text-slate-400">0</span>
+        </div>
+        <div id="history-list" class="space-y-2 max-h-64 overflow-y-auto pr-1 text-xs text-slate-500">
+          <p class="py-4 text-center">No test predictions yet.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- RIGHT: Segmentation Results & Detections -->
+    <section class="lg:col-span-7 flex flex-col gap-5">
+      <div id="empty-result-card" class="bg-slate-900/90 rounded-2xl border border-dashed border-slate-800 p-12 text-center flex flex-col items-center justify-center min-h-[460px]">
+        <i data-lucide="sparkles" class="w-12 h-12 text-slate-600 mb-3"></i>
+        <h3 class="text-base font-semibold text-slate-300">Ready for Live Model Testing</h3>
+        <p class="text-xs text-slate-500 mt-1 max-w-md">Upload a canopy photo or capture from camera on the left. Raw photos are automatically HSIE-enhanced via Depth Anything V2 before segmentation.</p>
+      </div>
+
+      <div id="result-card" class="hidden bg-slate-900/90 rounded-2xl border border-slate-800 p-6 shadow-xl flex flex-col gap-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+          <div>
+            <h3 id="result-title" class="text-sm font-bold text-white">Segmentation Output</h3>
+            <p id="timing-text" class="text-xs text-slate-400 mt-0.5">-</p>
+          </div>
+          <span id="total-badge" class="text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">0 detections</span>
+        </div>
+
+        <div id="counts-grid" class="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center"></div>
+
+        <div class="flex items-center gap-1 bg-slate-950/60 p-1 rounded-xl border border-slate-800/80 text-xs">
+          <button data-view="segmented_raw" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-emerald-400 bg-slate-800 shadow">Segmented (RGB)</button>
+          <button data-view="segmented_hsie" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-slate-400 hover:text-slate-200">Segmented (HSIE)</button>
+          <button data-view="hsie" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-slate-400 hover:text-slate-200">HSIE</button>
+          <button data-view="depth" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-slate-400 hover:text-slate-200">Depth</button>
+          <button data-view="raw" class="view-btn flex-1 py-1.5 px-2 rounded-lg font-medium text-slate-400 hover:text-slate-200">Raw</button>
+        </div>
+
+        <div id="output-wrapper" class="rounded-xl overflow-hidden border border-emerald-500/30 bg-black cursor-pointer relative group">
+          <img id="output-img" src="" alt="Segmentation Result" class="w-full max-h-[460px] object-contain mx-auto">
+          <div class="absolute bottom-2 right-2 px-2.5 py-1 rounded-lg bg-slate-950/80 text-[11px] text-emerald-400 border border-slate-700 flex items-center gap-1">
+            <i data-lucide="maximize-2" class="w-3 h-3"></i>
+            <span>Click to Zoom Compare</span>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto max-h-56 border border-slate-800 rounded-xl">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-slate-950 text-slate-400 uppercase text-[10px] sticky top-0">
+              <tr>
+                <th class="px-3 py-2">#</th>
+                <th class="px-3 py-2">Organ Class</th>
+                <th class="px-3 py-2">Confidence</th>
+                <th class="px-3 py-2">Bounding Box (px)</th>
+              </tr>
+            </thead>
+            <tbody id="detections-tbody" class="divide-y divide-slate-800/70 text-slate-300"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Zoom Comparison Modal -->
+  <div id="comparison-modal" class="hidden fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-5xl w-full p-6 shadow-2xl flex flex-col gap-4 max-h-[90vh]">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+        <h3 id="modal-title" class="text-base font-bold text-white truncate">Comparison</h3>
+        <button id="modal-close-btn" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 flex-1 overflow-auto items-center">
+        <div class="space-y-2 text-center">
+          <span class="text-xs font-semibold px-2 py-1 rounded bg-slate-800 text-slate-300">Raw Input</span>
+          <div class="rounded-xl overflow-hidden border border-slate-700/80 bg-black">
+            <img id="modal-raw-img" src="" alt="Raw" class="max-h-[60vh] object-contain w-full">
+          </div>
+        </div>
+        <div class="space-y-2 text-center">
+          <span id="modal-processed-label" class="text-xs font-semibold px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">Output</span>
+          <div class="rounded-xl overflow-hidden border border-slate-700/80 bg-black">
+            <img id="modal-processed-img" src="" alt="Output" class="max-h-[60vh] object-contain w-full">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
