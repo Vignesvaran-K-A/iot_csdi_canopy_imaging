@@ -68,13 +68,12 @@ document.addEventListener("DOMContentLoaded", () => {
       const info = await resp.json();
       deviceIndicator.textContent = (info.device || "cpu").toUpperCase();
 
-      const m1 = info.models?.model1;
-      const base = info.models?.baseline;
-      if (m1?.available || base?.available) {
+      const shortLabels = { model1: "Model 1", model3: "Model 3", baseline: "Baseline" };
+      const availNames = Object.entries(info.models || {})
+        .filter(([, m]) => m?.available)
+        .map(([k]) => shortLabels[k] || k);
+      if (availNames.length > 0) {
         statusDot.className = "w-2 h-2 rounded-full bg-emerald-400 animate-pulse";
-        const availNames = [];
-        if (m1?.available) availNames.push("Model 1");
-        if (base?.available) availNames.push("Baseline");
         statusText.innerHTML = `Ready: <strong>${availNames.join(" + ")}</strong>`;
       } else {
         statusDot.className = "w-2 h-2 rounded-full bg-red-400";
