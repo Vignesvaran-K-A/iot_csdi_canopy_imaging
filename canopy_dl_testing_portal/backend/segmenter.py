@@ -12,7 +12,9 @@ import torch.nn.functional as F_nn
 import torchvision
 import torchvision.ops as ops
 import torchvision.transforms.functional as F_tv
-from torchvision.ops import DeformConv2d
+from torchvision.ops import DeformConv2d, FeaturePyramidNetwork, MultiScaleRoIAlign
+from torchvision.ops.feature_pyramid_network import LastLevelMaxPool
+from torchvision.models.detection import MaskRCNN
 from torchvision.models.detection.anchor_utils import AnchorGenerator
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 from torchvision.models.detection.mask_rcnn import MaskRCNNPredictor
@@ -44,6 +46,7 @@ CLASS_COLORS_BGR = {
 
 DEFAULT_THRESHOLDS = {
     "model1": {1: 0.55, 2: 0.50, 3: 0.60, 4: 0.50, 5: 0.60, 6: 0.65},
+    "model3": {1: 0.40, 2: 0.35, 3: 0.80, 4: 0.80, 5: 0.50, 6: 0.35},
     "baseline": {1: 0.70, 2: 0.50, 3: 0.50, 4: 0.50, 5: 0.50, 6: 0.50},
 }
 
@@ -155,6 +158,112 @@ def build_model1_attn_deform_maskrcnn(num_classes: int = 7):
     return model
 
 
+def _pos2d(h: int, w: int, dim: int, device: torch.device):
+    y, x = torch.meshgrid(torch.arange(h, device=device), torch.arange(w, device=device), indexing="ij")
+    om = 1.0 / (10000 ** (torch.arange(dim // 4, device=device) / (dim // 4)))
+    ox, oy = x.flatten()[:, None] * om[None], y.flatten()[:, None] * om[None]
+    return torch.cat([ox.sin(), ox.cos(), oy.sin(), oy.cos()], 1)
+
+
+class GlobalBlock(nn.Module):
+    """2 Transformer encoder layers on C5 feature map with zero-init residual projection."""
+
+    def __init__(self, c_in: int, d: int = 256, layers: int = 2, heads: int = 8):
+        super().__init__()
+        self.down, self.up = nn.Conv2d(c_in, d, 1), nn.Conv2d(d, c_in, 1)
+        layer = nn.TransformerEncoderLayer(d, heads, d * 4, 0.1, batch_first=True, norm_first=True)
+        self.enc = nn.TransformerEncoder(layer, layers, enable_nested_tensor=False)
+        nn.init.zeros_(self.up.weight)
+        nn.init.zeros_(self.up.bias)
+
+    def forward(self, x):
+        B, _, H, W = x.shape
+        t = self.down(x).flatten(2).transpose(1, 2)
+        t = t + _pos2d(H, W, t.shape[-1], x.device).to(t.dtype)
+        t = self.enc(t).transpose(1, 2).reshape(B, -1, H, W)
+        return x + self.up(t)
+
+
+class HybridBackbone(nn.Module):
+    """ConvNeXt-Tiny multi-scale CNN stem + GlobalBlock Transformer + FPN."""
+
+    def __init__(self, use_transformer: bool = True):
+        super().__init__()
+        f = torchvision.models.convnext_tiny(weights=None).features
+        self.s1 = nn.Sequential(f[0], f[1])
+        self.s2 = nn.Sequential(f[2], f[3])
+        self.s3 = nn.Sequential(f[4], f[5])
+        self.s4 = nn.Sequential(f[6], f[7])
+        self.glob = GlobalBlock(768) if use_transformer else nn.Identity()
+        self.fpn = FeaturePyramidNetwork([96, 192, 384, 768], 256, extra_blocks=LastLevelMaxPool())
+        self.out_channels = 256
+
+    def forward(self, x):
+        c2 = self.s1(x)
+        c3 = self.s2(c2)
+        c4 = self.s3(c3)
+        c5 = self.glob(self.s4(c4))
+        return self.fpn(OrderedDict([("0", c2), ("1", c3), ("2", c4), ("3", c5)]))
+
+
+def _cbr(in_ch: int, out_ch: int, dilation: int = 1):
+    return nn.Sequential(
+        nn.Conv2d(in_ch, out_ch, 3, padding=dilation, dilation=dilation),
+        nn.GroupNorm(32, out_ch),
+        nn.ReLU(inplace=True),
+    )
+
+
+class DualScaleMaskHead(nn.Module):
+    """Fine 28x28 branch + coarse 14x14 dilated context branch for Mask R-CNN."""
+
+    def __init__(self, channels: int = 256, dual: bool = True):
+        super().__init__()
+        self.dual = dual
+        if dual:
+            self.fine = nn.Sequential(_cbr(channels, channels), _cbr(channels, channels))
+            self.coarse = nn.Sequential(_cbr(channels, channels), _cbr(channels, channels, 2))
+            self.fuse = nn.Sequential(nn.Conv2d(2 * channels, channels, 1), nn.ReLU(inplace=True), _cbr(channels, channels))
+        else:
+            self.fine = nn.Sequential(_cbr(channels, channels), _cbr(channels, channels), _cbr(channels, channels), _cbr(channels, channels))
+
+    def forward(self, x):
+        f = self.fine(x)
+        if not self.dual:
+            return f
+        co = F_nn.interpolate(self.coarse(F_nn.avg_pool2d(x, 2)), size=f.shape[-2:], mode="bilinear", align_corners=False)
+        return self.fuse(torch.cat([f, co], 1))
+
+
+def build_model3_convnext_hybrid(num_classes: int = 7, use_transformer: bool = True, dual: bool = True):
+    anchors = AnchorGenerator(((16,), (32,), (64,), (128,), (256,)), ((0.5, 1.0, 2.0),) * 5)
+    return MaskRCNN(
+        HybridBackbone(use_transformer=use_transformer),
+        num_classes=None,
+        rpn_anchor_generator=anchors,
+        box_predictor=FastRCNNPredictor(1024, num_classes),
+        mask_roi_pool=MultiScaleRoIAlign(["0", "1", "2", "3"], 28, 2),
+        mask_head=DualScaleMaskHead(256, dual=dual),
+        mask_predictor=MaskRCNNPredictor(256, 256, num_classes),
+        min_size=(640, 704, 768, 832, 896),
+        max_size=1152,
+        image_mean=[0.485, 0.456, 0.406],
+        image_std=[0.229, 0.224, 0.225],
+        box_detections_per_img=200,
+    )
+
+
+def _remap_model3_labels(pred: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
+    """Remaps Model 3 label order (2=bud, 3=flower) to portal order (2=flower, 3=bud)."""
+    labels = pred["labels"]
+    if len(labels) == 0:
+        return pred
+    remapped = labels.clone()
+    remapped[labels == 2] = 3
+    remapped[labels == 3] = 2
+    return {**pred, "labels": remapped}
+
+
 _MODEL_CACHE: Dict[str, Any] = {}
 _THRESH_CACHE: Dict[str, Dict[int, float]] = {}
 
@@ -163,8 +272,8 @@ def get_all_models_status() -> Dict[str, Any]:
     """Returns availability, loaded state, and device metadata for all registered models."""
     models_status = {}
     for key, spec in MODEL_SPECS.items():
-        w_path = resolve_artifact_path(spec["env_weights"], spec["weights_filename"])
-        c_path = resolve_artifact_path(spec["env_calib"], spec["calib_filename"])
+        w_path = resolve_artifact_path(spec["env_weights"], spec["weights_filename"], spec.get("fallback_path"))
+        c_path = resolve_artifact_path(spec["env_calib"], spec["calib_filename"], spec.get("calib_fallback_path"))
         thresh = _THRESH_CACHE.get(key, DEFAULT_THRESHOLDS[key])
         models_status[key] = {
             "key": key,
@@ -191,12 +300,12 @@ def get_loaded_model(model_key: str = "model1"):
         return _MODEL_CACHE[model_key], _THRESH_CACHE[model_key]
 
     spec = MODEL_SPECS[model_key]
-    w_path = resolve_artifact_path(spec["env_weights"], spec["weights_filename"])
+    w_path = resolve_artifact_path(spec["env_weights"], spec["weights_filename"], spec.get("fallback_path"))
     if w_path is None:
         raise FileNotFoundError(f"Weights '{spec['weights_filename']}' not found for {spec['display_name']}.")
 
     thresholds = dict(DEFAULT_THRESHOLDS[model_key])
-    c_path = resolve_artifact_path(spec["env_calib"], spec["calib_filename"])
+    c_path = resolve_artifact_path(spec["env_calib"], spec["calib_filename"], spec.get("calib_fallback_path"))
     if c_path is not None:
         with open(c_path, "r", encoding="utf-8") as f:
             cal = json.load(f)
@@ -204,8 +313,19 @@ def get_loaded_model(model_key: str = "model1"):
             thresholds[int(k)] = float(v)
 
     logger.info(f"Loading {spec['display_name']} from {w_path} on {DEVICE}...")
-    model = build_model1_attn_deform_maskrcnn(len(CLASS_NAMES)) if model_key == "model1" else build_baseline_maskrcnn(len(CLASS_NAMES))
-    model.load_state_dict(torch.load(str(w_path), map_location=DEVICE, weights_only=True))
+    if model_key == "model3":
+        ck = torch.load(str(w_path), map_location=DEVICE, weights_only=False)
+        cfg = ck.get("cfg", {"tr": True, "dual": True}) if isinstance(ck, dict) else {"tr": True, "dual": True}
+        state = ck["model"] if isinstance(ck, dict) and "model" in ck else ck
+        model = build_model3_convnext_hybrid(
+            len(CLASS_NAMES),
+            use_transformer=bool(cfg.get("tr", True)),
+            dual=bool(cfg.get("dual", True)),
+        )
+        model.load_state_dict(state)
+    else:
+        model = build_model1_attn_deform_maskrcnn(len(CLASS_NAMES)) if model_key == "model1" else build_baseline_maskrcnn(len(CLASS_NAMES))
+        model.load_state_dict(torch.load(str(w_path), map_location=DEVICE, weights_only=True))
     model.to(DEVICE)
     model.eval()
 
@@ -319,7 +439,9 @@ def _smart_two_tier_nms(boxes: torch.Tensor, labels: torch.Tensor, scores: torch
     scores = scores[keep_per_class]
     masks_bin = (masks_prob[keep_per_class] >= 0.5).float().reshape(len(keep_per_class), -1)
 
-    order = torch.argsort(scores, descending=True)
+    # Prioritize confident reproductive organs (>=0.65) over duplicate leaf masks on the same organ
+    sort_priority = torch.where((labels != 1) & (scores >= 0.65), scores + 0.25, scores)
+    order = torch.argsort(sort_priority, descending=True)
     accepted: List[int] = []
 
     for idx_t in order:
@@ -413,9 +535,13 @@ def segment_hsie_image(
             if use_tta:
                 t_flip = torch.flip(t_orig, dims=[2])
                 preds_list = model([t_orig, t_flip])
+                if model_key == "model3":
+                    preds_list = [_remap_model3_labels(p) for p in preds_list]
                 boxes, labels, scores, masks_prob = _fuse_tta_predictions(preds_list[0], preds_list[1], TARGET_SIZE[0])
             else:
                 p0 = model([t_orig])[0]
+                if model_key == "model3":
+                    p0 = _remap_model3_labels(p0)
                 boxes = p0["boxes"].float().cpu()
                 labels = p0["labels"].cpu()
                 scores = p0["scores"].float().cpu()
