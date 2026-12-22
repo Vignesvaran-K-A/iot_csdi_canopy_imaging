@@ -134,8 +134,14 @@ def apply_filter_mode(pred_record, mode="raw", conf_thresh=0.50, class_threshold
     return fb[nms_keep], fl[nms_keep], fs[nms_keep], fm[nms_keep]
 
 
-def run_inference_cache(model, dataset, indices, device, target_size=(1024, 768)):
-    """Runs single-pass inference on the specified dataset indices and caches GT, predictions, and latency."""
+def run_inference_cache(model, dataset, indices, device, target_size=(1024, 768), max_dets=100, mask_stride=1):
+    """Runs single-pass inference on the specified dataset indices and caches GT, predictions, and latency.
+
+    Memory guards (all predicted masks are kept in RAM for the whole split):
+      max_dets    keep only the top-scoring detections per image (COCO maxDets = 100).
+      mask_stride store GT and predicted masks subsampled by this factor (2 -> 1/4 of the RAM).
+                  Used for the per-epoch validation check; the final test report keeps stride 1.
+    """
     records = []
     latencies_ms = []
     with torch.no_grad():
@@ -151,18 +157,25 @@ def run_inference_cache(model, dataset, indices, device, target_size=(1024, 768)
                 torch.cuda.synchronize()
             latencies_ms.append((time.perf_counter() - t0) * 1000.0)
 
-            raw_masks = preds["masks"].squeeze(1).cpu().numpy() if len(preds["masks"]) > 0 else np.zeros((0, target_size[1], target_size[0]), dtype=np.float32)
+            # torchvision returns detections sorted by score (descending), so [:k] keeps the best ones
+            k = len(preds["scores"]) if not max_dets else min(len(preds["scores"]), int(max_dets))
+            st = max(1, int(mask_stride))
+            if k > 0:
+                # threshold on the GPU before copying: avoids a large float32 array in RAM
+                pred_masks = (preds["masks"][:k, 0, ::st, ::st] >= 0.5).to(torch.uint8).cpu().numpy()
+            else:
+                pred_masks = np.zeros((0, (target_size[1] + st - 1) // st, (target_size[0] + st - 1) // st), dtype=np.uint8)
             records.append({
                 "idx": idx,
                 "meta": meta,
                 "gt_boxes": target["boxes"].cpu().numpy().astype(np.float32),
                 "gt_labels": target["labels"].cpu().numpy().astype(np.int64),
-                "gt_masks": target["masks"].cpu().numpy().astype(np.uint8),
+                "gt_masks": np.ascontiguousarray(target["masks"].cpu().numpy().astype(np.uint8)[:, ::st, ::st]),
                 "gt_areas": target["area"].cpu().numpy().astype(np.float32),
-                "boxes": preds["boxes"].cpu().numpy().astype(np.float32),
-                "labels": preds["labels"].cpu().numpy().astype(np.int64),
-                "scores": preds["scores"].cpu().numpy().astype(np.float32),
-                "masks": (raw_masks >= 0.5).astype(np.uint8),
+                "boxes": preds["boxes"][:k].cpu().numpy().astype(np.float32),
+                "labels": preds["labels"][:k].cpu().numpy().astype(np.int64),
+                "scores": preds["scores"][:k].cpu().numpy().astype(np.float32),
+                "masks": np.ascontiguousarray(pred_masks),
                 "latency_ms": latencies_ms[-1],
             })
     return records

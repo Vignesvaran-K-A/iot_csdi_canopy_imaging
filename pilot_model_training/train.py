@@ -192,7 +192,10 @@ def evaluate_validation_map(model, dataset, val_indices, device, iou_thresh=0.50
     from test_model import run_inference_cache, compute_coco_ap, sweep_optimal_thresholds
 
     model.eval()
-    records = run_inference_cache(model, dataset, val_indices, device, target_size=dataset.target_size)
+    # Per-epoch validation: top-100 detections and half-resolution masks keep RAM under ~2 GB
+    # (full-resolution masks for 55 images could exceed Colab's 12.7 GB and kill the run).
+    records = run_inference_cache(model, dataset, val_indices, device, target_size=dataset.target_size,
+                                  max_dets=100, mask_stride=2)
     box_ap = compute_coco_ap(records, use_mask=False, iou_thresholds=(iou_thresh,))
     mask_ap = compute_coco_ap(records, use_mask=True, iou_thresholds=(iou_thresh,))
     _, _, best_thresh = sweep_optimal_thresholds(records, iou_thresh=iou_thresh)
