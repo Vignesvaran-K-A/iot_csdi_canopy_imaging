@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 from tqdm import tqdm
 
 from dataset import CanopyDataset
-from model import get_instance_segmentation_model, get_attention_deformable_maskrcnn
+from model import get_instance_segmentation_model, get_attention_deformable_maskrcnn, configure_input_size
 
 CLASS_NAMES = [
     "background",
@@ -871,6 +871,9 @@ def main():
     parser.add_argument("--out-dir", type=str, default=None, help="Output directory for confusion matrices and reports.")
     parser.add_argument("--iou", type=float, default=0.50, help="IoU threshold for confusion matrix matching.")
     parser.add_argument("--conf", type=float, default=0.50, help="Raw mode confidence threshold.")
+    parser.add_argument("--img-dir", type=str, default=None, help="Image folder matched by stem (default: from manifest).")
+    parser.add_argument("--target-size", type=int, nargs=2, default=None, metavar=("W", "H"),
+                        help="Network input size (default: from manifest, else 1024 768).")
     parser.add_argument("--run-tta", action="store_true", help="Also run TTA flip-consistency on unannotated Day 06.")
     args = parser.parse_args()
 
@@ -901,14 +904,25 @@ def main():
         model = get_instance_segmentation_model(num_classes=NUM_CLASSES)
 
     model.load_state_dict(torch.load(weights_path, map_location=device, weights_only=True))
-    model.to(device)
-    model.eval()
 
+    manifest = None
     if args.manifest and os.path.exists(args.manifest):
         with open(args.manifest, "r", encoding="utf-8") as f:
             manifest = json.load(f)
+    # Input size / image folder: CLI > manifest (written by train.py) > legacy default
+    target_size = tuple(args.target_size) if args.target_size else tuple((manifest or {}).get("target_size") or (1024, 768))
+    img_dir = args.img_dir or (manifest or {}).get("img_dir")
+    if manifest is not None and manifest.get("target_size"):
+        configure_input_size(model, target_size)
+    elif args.target_size:
+        configure_input_size(model, target_size)
+    print(f"Evaluation input size (W x H): {target_size[0]} x {target_size[1]} | image dir: {img_dir or root_dir}")
+    model.to(device)
+    model.eval()
+
+    if manifest is not None:
         xml_files = manifest["xml_files"]
-        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
+        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=target_size, image_dir=img_dir)
         indices = manifest[f"{args.split}_indices"]
         split_desc = f"Manifest '{args.split.upper()}' split ({manifest['split_mode']}, seed={manifest['seed']})"
     else:
@@ -917,11 +931,11 @@ def main():
         if not xml_files:
             print("Error: No unseen test XML files found.")
             return
-        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=(1024, 768))
+        dataset = CanopyDataset(xml_source=xml_files, image_root_dir=root_dir, target_size=target_size, image_dir=img_dir)
         indices = list(range(len(dataset)))
         split_desc = "Unseen cross-day XMLs"
 
-    records = run_inference_cache(model, dataset, indices, device)
+    records = run_inference_cache(model, dataset, indices, device, target_size=target_size)
     latencies = [r["latency_ms"] for r in records]
     mean_lat = float(np.mean(latencies)) if latencies else 0.0
     params_m = sum(p.numel() for p in model.parameters()) / 1e6

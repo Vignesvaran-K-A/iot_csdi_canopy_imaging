@@ -35,7 +35,17 @@ LABEL_MAP = {
 }
 
 class CanopyDataset(Dataset):
-    def __init__(self, xml_source, image_root_dir, target_size=(1024, 768), transforms=None, cache=False):
+    def __init__(self, xml_source, image_root_dir, target_size=(1024, 768), transforms=None, cache=False, image_dir=None):
+        # image_dir (optional): flat/nested folder of images matched by FILE STEM (e.g. Colab 'images_hsie/').
+        # Used for the common-split workflow where one annotations_all_days.xml is shared by all models.
+        self.image_dir = image_dir
+        self._stem_index = {}
+        if image_dir and os.path.isdir(image_dir):
+            for root_dir, _, files in os.walk(image_dir):
+                for fname in files:
+                    if fname.lower().endswith((".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff")):
+                        self._stem_index[os.path.splitext(fname)[0]] = os.path.join(root_dir, fname)
+            print(f"Indexed {len(self._stem_index)} images by stem under {image_dir}")
         self.image_root_dir = image_root_dir
         self.target_size = target_size
         self.transforms = transforms
@@ -82,6 +92,10 @@ class CanopyDataset(Dataset):
     def _resolve_image_path(self, raw_name):
         """Resolves an XML image path across dataset_processed, processed_images, and nested day archives."""
         norm_name = raw_name.replace('\\', '/')
+        if self._stem_index:
+            stem = os.path.splitext(os.path.basename(norm_name))[0]
+            if stem in self._stem_index:
+                return self._stem_index[stem]
         candidate1 = os.path.join(self.image_root_dir, norm_name)
         if os.path.exists(candidate1):
             return candidate1
@@ -131,6 +145,21 @@ class CanopyDataset(Dataset):
             "xml_source": self.image_sources[idx],
             "resolved_path": resolved,
         }
+
+    def indices_for_names(self, names):
+        """Maps XML image names (or file stems) from a common split JSON to dataset indices (matched by stem)."""
+        stem_to_idx = {}
+        for i, img_node in enumerate(self.images):
+            stem = os.path.splitext(os.path.basename(img_node.attrib['name'].replace('\\', '/')))[0]
+            stem_to_idx.setdefault(stem, i)
+        idxs, missing = [], []
+        for n in names:
+            stem = os.path.splitext(os.path.basename(str(n).replace('\\', '/')))[0]
+            if stem in stem_to_idx:
+                idxs.append(stem_to_idx[stem])
+            else:
+                missing.append(n)
+        return idxs, missing
 
     def __len__(self):
         return len(self.images)

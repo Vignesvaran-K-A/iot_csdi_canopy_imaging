@@ -165,3 +165,15 @@ def get_attention_deformable_maskrcnn(num_classes=7, pretrained=True):
     in_features_mask = model.roi_heads.mask_predictor.conv5_mask.in_channels
     model.roi_heads.mask_predictor = MaskRCNNPredictor(in_features_mask, 256, num_classes)
     return model
+
+
+def configure_input_size(model, target_size):
+    """
+    Pins torchvision's internal GeneralizedRCNNTransform to the dataset resolution so the network
+    really sees `target_size` (W, H). By default torchvision rescales every image to min_size=800 /
+    max_size=1333, which would silently override the common input size used for the model comparison.
+    """
+    w, h = int(target_size[0]), int(target_size[1])
+    model.transform.min_size = (min(w, h),)
+    model.transform.max_size = max(w, h)
+    return model
