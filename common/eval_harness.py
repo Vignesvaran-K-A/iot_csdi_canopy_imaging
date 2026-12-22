@@ -160,8 +160,10 @@ def run_cocoeval(gt, dets, iou_type):
         E.accumulate()
         E.summarize()
     s = E.stats
+    # COCOeval returns -1 when a size bucket has no ground truth (e.g. no organ < 32x32 px at 4608x3456)
+    na = lambda v: None if v < 0 else float(v)
     overall = {"map50_95": float(s[0]), "map50": float(s[1]), "map75": float(s[2]),
-               "ap_small": float(s[3]), "ap_medium": float(s[4]), "ap_large": float(s[5])}
+               "ap_small": na(s[3]), "ap_medium": na(s[4]), "ap_large": na(s[5])}
     prec = E.eval["precision"]  # [T, R, K, A, M]
     per_class = {}
     for k, cname in enumerate(CLASS_ORDER):
@@ -311,7 +313,7 @@ def plot_history(history, path, title):
 
 
 def pct(v):
-    return f"{v * 100:.2f}%"
+    return "n/a" if v is None else f"{v * 100:.2f}%"
 
 
 def write_reports(out, res, args):
