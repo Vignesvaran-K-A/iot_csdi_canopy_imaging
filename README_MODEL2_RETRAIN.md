@@ -33,15 +33,15 @@ so some of its test images were in the old model's training data. Re-testing the
 ## Put the patch on a new branch
 ```bash
 git fetch origin
-git checkout -b feat/model2-common-split origin/feat/independent-test-evaluation
+git checkout -b dl_model2 origin/feat/independent-test-evaluation
 # unzip model2_retrain_patch.zip in the repo root (overwrites the 4 changed files, adds the new ones)
 git add common pilot_model_training colab README_MODEL2_RETRAIN.md
 git commit -m "feat(model2): retrain on common block split, shared eval harness, resume support"
-git push -u origin feat/model2-common-split
+git push -u origin dl_model2
 ```
 
 ## Run in Colab
-1. Open `colab/Model2_Retrain_Common_Split_Colab.ipynb` in Colab (GitHub tab, branch `feat/model2-common-split`).
+1. Open `colab/Model2_Retrain_Common_Split_Colab.ipynb` in Colab (GitHub tab, branch `dl_model2`).
 2. Runtime > Change runtime type > T4 GPU.
 3. Run cells 1 to 12 in order. After a disconnect, set `RESUME = True` and run cell 6 again.
 
