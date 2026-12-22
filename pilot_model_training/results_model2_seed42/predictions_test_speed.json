@@ -1,0 +1,14 @@
+{
+  "model": "attn_deform_maskrcnn",
+  "params_m": 46.54,
+  "gflops": 571.4,
+  "input_size": [
+    1280,
+    960
+  ],
+  "latency_ms": 341.9,
+  "fps": 2.92,
+  "device": "Tesla T4",
+  "split": "test",
+  "images": 54
+}
