@@ -1,0 +1,9 @@
+torch
+torchvision
+opencv-python
+numpy
+pycocotools
+matplotlib
+gradio>=5
+transformers
+pillow
