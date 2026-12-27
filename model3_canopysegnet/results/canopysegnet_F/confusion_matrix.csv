@@ -1,0 +1,8 @@
+true \ predicted,leaf,flower,bud,pre_mature_pod,mature_pod,post_mature_pod,missed
+leaf,71,0,1,0,0,0,41
+flower,0,10,2,0,0,0,5
+bud,0,0,47,1,0,0,19
+pre_mature_pod,1,0,2,17,5,0,6
+mature_pod,0,0,0,0,9,2,11
+post_mature_pod,0,0,0,0,2,2,5
+not_labelled,63,1,38,4,4,0,0

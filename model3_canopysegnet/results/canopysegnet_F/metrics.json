@@ -1,0 +1,18 @@
+{
+ "model": "CanopySeg-Net F",
+ "confidence": 0.6,
+ "test_images": 56,
+ "test_organs": 259,
+ "mask_mAP50": 0.5557851507029028,
+ "mask_mAP50_95": 0.36494252971919233,
+ "precision": 0.5531914893617021,
+ "recall": 0.6023166023166023,
+ "f1": 0.5767097966728281,
+ "dice": 0.886613722648242,
+ "params_M": 19.78,
+ "size_MB": 79.6,
+ "inference_ms": 180.0,
+ "csdi_rmse": null,
+ "csdi_mae": null,
+ "csdi_r2": null
+}
