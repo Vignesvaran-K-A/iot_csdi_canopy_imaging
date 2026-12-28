@@ -2,7 +2,29 @@
 
 Instance segmentation of okra canopy images. The model outlines six organs: leaf, flower, bud, pre-mature pod, mature pod and post-mature pod. Its input is an HSIE image (hue, saturation, and Depth Anything V2 depth in place of intensity).
 
-## Which split these results use
+## Final results on the common split
+
+Model 3 was retrained on the common split (264 training, 55 validation, 54 test
+images, seed 42), the same split as Models 1 and 2. Training stopped early at
+epoch 69 and the best epoch was 49. All three models were scored with
+common/eval_harness.py from the dl_model2 branch. Use these numbers for the
+comparison.
+
+| Metric (54 test images) | Model 1 | Model 2 | Model 3 |
+|---|---|---|---|
+| Mask mAP@50 (%) | 57.80 | 57.90 | 45.85 |
+| Mask mAP@50:95 (%) | 41.18 | 41.62 | 29.05 |
+| Mask precision (%) | 57.81 | 61.27 | 57.14 |
+| Mask recall (%) | 53.88 | 60.68 | 56.31 |
+| Mask F1 (%) | 55.78 | 60.98 | 56.72 |
+| Dice (%) | 89.75 | 90.53 | 87.87 |
+| CSDI RMSE (points) | 1.20 | 1.22 | 1.81 |
+| CSDI R2 | 0.86 | 0.87 | 0.73 |
+
+Model 2 was selected as the final model. The files are in
+results/canopysegnet_F_common_split.
+
+## First run (older split)
 
 These results come from the first full training run (26-27 December 2026, seed 42). That run used its own split: 269 training, 48 validation and 56 test images, listed in `results/test_images.txt`.
 
@@ -71,4 +93,4 @@ Replace the example numbers with that model's own. Choose `--conf` on the valida
 - Post-mature pods are the weakest class. There were 46 in training and 9 in the test images.
 - The model was trained on HSIE images only. `app.py` converts raw photos with the same steps as `canopy_dl_testing_portal/backend/hsie.py`. Accuracy on raw photos has not been measured.
 - Some visible leaves have no label in the test images, so correct detections of them are counted as false. In `canopy_20260902_115614_hsie.png`, 5 leaves are labelled and the model found 13.
-- CSDI is not measured yet.
+- CSDI was measured only for the retrained model.
