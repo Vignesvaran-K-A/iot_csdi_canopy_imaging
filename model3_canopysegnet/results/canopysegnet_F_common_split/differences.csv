@@ -1,0 +1,17 @@
+Images,Metric,Model,Difference from Model 2,95% from,95% to,Result
+54 common test images,Mask mAP@50,Model 1,-0.09937500120585696,-6.4753762615430075,5.7476936572857085,too close to call
+54 common test images,Mask mAP@50:95,Model 1,-0.4437483511907345,-5.0168306127597875,3.8199454004714073,too close to call
+54 common test images,Mask F1,Model 1,-5.196715283735756,-11.181920277709894,0.4972138949093284,too close to call
+54 common test images,CSDI RMSE,Model 1,-0.02394646007467993,-0.4048917670108296,0.3403492010690426,too close to call
+54 common test images,Mask mAP@50,Model 3,-12.055360350692979,-17.275610020500615,-6.704695147829644,Model 2 better
+54 common test images,Mask mAP@50:95,Model 3,-12.572349135772132,-16.967723448860735,-8.427225102618728,Model 2 better
+54 common test images,Mask F1,Model 3,-4.251893374679469,-9.231071060399573,0.6781754256613113,too close to call
+54 common test images,CSDI RMSE,Model 3,0.5866338528739998,-0.12414773856839965,1.2578037424451545,too close to call
+12 images unseen by all three,Mask mAP@50,Model 1,2.349859294987006,-7.51832071681025,14.598915897279344,too close to call
+12 images unseen by all three,Mask mAP@50:95,Model 1,1.2177051202174027,-7.383106370270745,11.631944768568053,too close to call
+12 images unseen by all three,Mask F1,Model 1,0.39656311962987445,-8.192485486090137,10.841855335276366,too close to call
+12 images unseen by all three,CSDI RMSE,Model 1,0.050761118124464044,-0.7215170237634205,0.8203923980296634,too close to call
+12 images unseen by all three,Mask mAP@50,Model 3,-8.478435627317488,-19.986712829215517,0.04626309503663537,too close to call
+12 images unseen by all three,Mask mAP@50:95,Model 3,-10.798419561616289,-21.76859749356583,-2.015682817967813,Model 2 better
+12 images unseen by all three,Mask F1,Model 3,-6.741573033707866,-12.680120989735709,-0.664636388218625,Model 2 better
+12 images unseen by all three,CSDI RMSE,Model 3,0.5502053601657477,-0.09838940953137663,1.4067154440790541,too close to call
