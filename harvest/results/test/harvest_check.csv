@@ -1,0 +1,9 @@
+measure,value
+photos,54.0
+correct status,43.0
+accuracy (%),79.6
+accuracy if always the commonest status (%),46.3
+photos with harvest due,25.0
+found by the model,23.0
+harvest due recall (%),92.0
+harvest due precision (%),88.5
