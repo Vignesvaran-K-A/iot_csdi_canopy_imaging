@@ -1,0 +1,55 @@
+image,bud,flower,pre_mature_pod,mature_pod,post_mature_pod,status,details,status_from_labels,correct
+canopy_20260921_162128_hsie.png,2,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 2,Harvest soon,True
+canopy_20260921_162141_hsie.png,3,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 3,Harvest soon,True
+canopy_20260921_162156_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260921_162217_hsie.png,1,0,0,0,0,Not ready,Not ready: 1,Harvest soon,False
+canopy_20260921_162230_hsie.png,1,0,0,0,0,Not ready,Not ready: 1,Harvest soon,False
+canopy_20260921_162251_hsie.png,1,0,0,0,0,Not ready,Not ready: 1,Not ready,True
+canopy_20260921_162617_hsie.png,2,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 2,Not ready,False
+canopy_20260921_162641_hsie.png,2,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 2,Harvest due,True
+canopy_20260921_162659_hsie.png,3,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 3,Harvest soon,True
+canopy_20260921_162710_hsie.png,2,0,0,0,0,Not ready,Not ready: 2,Not ready,True
+canopy_20260921_162722_hsie.png,3,0,0,0,0,Not ready,Not ready: 3,Not ready,True
+canopy_20260921_162744_hsie.png,3,0,0,0,0,Not ready,Not ready: 3,Not ready,True
+canopy_20261009_112240_hsie.png,2,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1; Not ready: 2,Harvest soon,True
+canopy_20261009_112313_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_112345_hsie.png,0,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1,Harvest soon,True
+canopy_20261009_112429_hsie.png,0,2,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 2,Harvest soon,True
+canopy_20261009_112506_hsie.png,1,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1; Not ready: 1,Due in 4 to 7 days,False
+canopy_20261009_112543_hsie.png,0,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1,Harvest soon,True
+canopy_20261028_145116_hsie.png,1,0,1,0,1,Harvest due,Overdue: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261028_145154_hsie.png,2,0,0,0,0,Not ready,Not ready: 2,Harvest due,False
+canopy_20261028_145217_hsie.png,4,0,1,1,1,Harvest due,Overdue: 1; Harvest now: 1; Harvest soon: 1; Not ready: 4,Harvest due,True
+canopy_20261028_145732_hsie.png,2,1,2,1,0,Harvest due,Harvest now: 1; Harvest soon: 2; Due in 4 to 7 days: 1; Not ready: 2,Harvest due,True
+canopy_20261028_145806_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261028_145828_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261028_150507_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261028_150527_hsie.png,3,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 3,Harvest due,True
+canopy_20261028_150543_hsie.png,2,0,1,2,0,Harvest due,Harvest now: 2; Harvest soon: 1; Not ready: 2,Harvest due,True
+canopy_20261028_150607_hsie.png,0,0,1,2,0,Harvest due,Harvest now: 2; Harvest soon: 1,Harvest due,True
+canopy_20261028_151234_hsie.png,0,0,0,1,1,Harvest due,Overdue: 1; Harvest now: 1,Harvest due,True
+canopy_20261028_151250_hsie.png,3,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 3,Harvest due,False
+canopy_20261030_160107_hsie.png,2,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 2,Harvest due,True
+canopy_20261030_160117_hsie.png,2,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1; Not ready: 2,Harvest soon,True
+canopy_20261030_160129_hsie.png,2,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 2,Harvest due,True
+canopy_20261030_160143_hsie.png,1,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 1,Harvest due,True
+canopy_20261030_160154_hsie.png,1,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1; Not ready: 1,Harvest soon,True
+canopy_20261030_160207_hsie.png,1,0,2,0,0,Harvest soon,Harvest soon: 2; Not ready: 1,Harvest soon,True
+canopy_20261030_160626_hsie.png,4,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 4,Harvest due,True
+canopy_20261030_160651_hsie.png,2,0,0,0,1,Harvest due,Overdue: 1; Not ready: 2,Harvest due,True
+canopy_20261030_160708_hsie.png,2,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 2,Harvest soon,False
+canopy_20261030_160733_hsie.png,1,0,1,0,1,Harvest due,Overdue: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261030_160750_hsie.png,3,0,0,0,0,Not ready,Not ready: 3,Not ready,True
+canopy_20261030_160809_hsie.png,1,0,2,0,0,Harvest soon,Harvest soon: 2; Not ready: 1,Harvest soon,True
+canopy_20261030_161338_hsie.png,2,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 2,Harvest soon,True
+canopy_20261030_161402_hsie.png,0,0,1,0,0,Harvest soon,Harvest soon: 1,Harvest soon,True
+canopy_20261030_161420_hsie.png,0,0,0,1,0,Harvest due,Harvest now: 1,Harvest soon,False
+canopy_20261030_161431_hsie.png,1,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1; Not ready: 1,Harvest soon,False
+canopy_20261030_161443_hsie.png,1,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 1,Harvest due,True
+canopy_20261030_161451_hsie.png,2,0,0,0,0,Not ready,Not ready: 2,Due in 4 to 7 days,False
+canopy_20261030_161507_hsie.png,2,0,0,0,1,Harvest due,Overdue: 1; Not ready: 2,Harvest due,True
+canopy_20261030_161516_hsie.png,2,0,0,2,0,Harvest due,Harvest now: 2; Not ready: 2,Harvest due,True
+canopy_20261030_161530_hsie.png,2,1,0,1,0,Harvest due,Harvest now: 1; Due in 4 to 7 days: 1; Not ready: 2,Due in 4 to 7 days,False
+canopy_20261030_161541_hsie.png,0,0,0,0,1,Harvest due,Overdue: 1,Harvest due,True
+canopy_20261030_161557_hsie.png,0,0,0,1,0,Harvest due,Harvest now: 1,Harvest due,True
+canopy_20261030_161619_hsie.png,2,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 2,Harvest due,True
