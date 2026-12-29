@@ -1,0 +1,56 @@
+image,bud,flower,pre_mature_pod,mature_pod,post_mature_pod,status,details,status_from_labels,correct
+canopy_20260828_152412_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260828_152454_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260828_152507_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260902_114348_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260902_114447_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260902_114536_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20260930_122624_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20260930_122642_hsie.png,0,0,0,1,1,Harvest due,Overdue: 1; Harvest now: 1,Harvest due,True
+canopy_20260930_122702_hsie.png,2,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1; Not ready: 2,Due in 4 to 7 days,True
+canopy_20260930_122915_hsie.png,0,1,0,1,0,Harvest due,Harvest now: 1; Due in 4 to 7 days: 1,Due in 4 to 7 days,False
+canopy_20260930_162650_hsie.png,1,0,0,2,0,Harvest due,Harvest now: 2; Not ready: 1,Not ready,False
+canopy_20260930_162701_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20260930_165600_hsie.png,2,0,2,1,0,Harvest due,Harvest now: 1; Harvest soon: 2; Not ready: 2,Harvest due,True
+canopy_20260930_165610_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20260930_165622_hsie.png,0,0,1,2,0,Harvest due,Harvest now: 2; Harvest soon: 1,Harvest due,True
+canopy_20260930_165655_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261009_111739_hsie.png,0,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1,Harvest soon,True
+canopy_20261009_111819_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_111852_hsie.png,1,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1; Not ready: 1,Due in 4 to 7 days,True
+canopy_20261009_111944_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_112025_hsie.png,1,1,1,0,0,Harvest soon,Harvest soon: 1; Due in 4 to 7 days: 1; Not ready: 1,Harvest soon,True
+canopy_20261009_112102_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_112131_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Harvest soon,False
+canopy_20261009_112214_hsie.png,1,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1; Not ready: 1,Due in 4 to 7 days,True
+canopy_20261009_112615_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_112641_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261009_112718_hsie.png,0,1,0,0,0,Due in 4 to 7 days,Due in 4 to 7 days: 1,Due in 4 to 7 days,True
+canopy_20261010_113543_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
+canopy_20261010_115734_hsie.png,0,0,0,1,0,Harvest due,Harvest now: 1,Harvest due,True
+canopy_20261010_115807_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261010_120904_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261010_120925_hsie.png,0,1,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Due in 4 to 7 days: 1,Harvest due,True
+canopy_20261010_120951_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261010_121032_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261010_121109_hsie.png,0,0,0,1,0,Harvest due,Harvest now: 1,Harvest due,True
+canopy_20261010_121138_hsie.png,2,0,1,0,0,Harvest soon,Harvest soon: 1; Not ready: 2,Not ready,False
+canopy_20261028_145846_hsie.png,0,0,0,2,0,Harvest due,Harvest now: 2,Harvest due,True
+canopy_20261028_145912_hsie.png,1,0,2,1,0,Harvest due,Harvest now: 1; Harvest soon: 2; Not ready: 1,Harvest due,True
+canopy_20261028_145934_hsie.png,4,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 4,Harvest due,True
+canopy_20261028_145955_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261028_150015_hsie.png,1,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 1,Harvest due,True
+canopy_20261028_150039_hsie.png,2,0,0,0,1,Harvest due,Overdue: 1; Not ready: 2,Harvest due,True
+canopy_20261028_150302_hsie.png,0,0,0,0,1,Harvest due,Overdue: 1,Harvest due,True
+canopy_20261028_150322_hsie.png,1,0,0,0,0,Not ready,Not ready: 1,Harvest due,False
+canopy_20261028_150350_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Harvest due,False
+canopy_20261028_150415_hsie.png,2,0,0,1,1,Harvest due,Overdue: 1; Harvest now: 1; Not ready: 2,Harvest due,True
+canopy_20261028_150432_hsie.png,0,0,0,2,0,Harvest due,Harvest now: 2,Harvest due,True
+canopy_20261028_150450_hsie.png,1,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 1,Harvest due,True
+canopy_20261030_160423_hsie.png,2,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 2,Harvest soon,False
+canopy_20261030_160438_hsie.png,1,0,0,0,1,Harvest due,Overdue: 1; Not ready: 1,Harvest due,True
+canopy_20261030_160456_hsie.png,1,0,0,1,0,Harvest due,Harvest now: 1; Not ready: 1,Harvest due,True
+canopy_20261030_160518_hsie.png,0,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1,Harvest due,True
+canopy_20261030_160542_hsie.png,2,0,1,1,0,Harvest due,Harvest now: 1; Harvest soon: 1; Not ready: 2,Harvest due,True
+canopy_20261030_160559_hsie.png,0,0,0,0,1,Harvest due,Overdue: 1,Harvest due,True
+okra_test_20260818_144915_hsie.png,0,0,0,0,0,Not ready,"No bud, flower or pod found",Not ready,True
