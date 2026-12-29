@@ -1,0 +1,7 @@
+method,aligned,organs in both,correct,wrong
+greedy,no,24,12,2
+hung,no,24,13,1
+hu,no,24,21,4
+greedy,yes,24,20,0
+hung,yes,24,20,0
+hu,yes,24,21,4
