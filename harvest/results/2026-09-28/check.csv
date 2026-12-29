@@ -1,0 +1,16 @@
+measure,value
+photos,24.0
+correct status,18.0
+accuracy (%),75.0
+accuracy if always the commonest status (%),50.0
+photos with harvest due,10.0
+found by the model,10.0
+harvest due recall (%),100.0
+harvest due precision (%),71.43
+CSDI labels mean (%),2.11
+CSDI model mean (%),2.01
+CSDI RMSE (points),0.72
+CSDI MAE (points),0.57
+CSDI bias (points),-0.11
+CSDI R2,0.57
+CSDI slope,0.7
