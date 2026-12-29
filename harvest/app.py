@@ -73,7 +73,7 @@ def analyse(photo, kind):
     text = f"## {H.photo_status(row)}\n{H.message(row)}\n\n**CSDI:** {F.csdi_percent(raw, *photo.size):.2f}%"
     if H.photo_status(row) == "Harvest due" and not row["mature_pod"]:
         text += "\n\nOnly post-mature pods were found. Model 2 often confuses them with mature pods, so check by eye."
-    table = [[c.replace("_", " "), int(row[c]), H.STATUS[c]] for c in H.ORGANS]
+    table = [[c.replace("_", " "), int(row[c]), H.STATUS[c] if row[c] else "None found"] for c in H.ORGANS]
     return Image.fromarray(view), text, table
 
 
